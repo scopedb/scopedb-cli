@@ -4,6 +4,10 @@ All significant changes to this project will be documented in this file.
 
 ## Unreleased
 
+### New features
+
+* `scope api-key create` accepts `--permissions` with a JSON array of permission rules to create a restricted key, matching the console's restricted-key flow. Rules are fixed at creation; omit the flag for an unrestricted key.
+
 ## v0.4.0 (2026-12-16)
 
 ### Breaking changes
