@@ -296,12 +296,7 @@ func TestCatalogRequestFailures(t *testing.T) {
 			}
 			if apply {
 				require.Equal(t, 2, requests, "an uncertain write must not be retried")
-				if tc.status == 412 {
-					require.Contains(t, clierror.Render(err), "generate a new plan")
-					require.NotContains(t, clierror.Render(err), "catalog_commit_outcome_unknown")
-				} else {
-					require.Contains(t, clierror.Render(err), "read the catalog")
-				}
+				require.Contains(t, clierror.Render(err), "read the catalog")
 			} else {
 				require.Equal(t, 1, requests)
 			}

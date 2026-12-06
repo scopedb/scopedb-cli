@@ -219,7 +219,7 @@ func normalizeCatalogError(catalogErr *scopedb.Error) error {
 		code = clierror.ExitUsage
 		hint = "review a new plan and pass --allow-destructive to permit data loss"
 	}
-	if catalogErr.Code == "catalog_commit_outcome_unknown" {
+	if catalogErr.CatalogOutcome == scopedb.CatalogMutationUnknown {
 		code = clierror.ExitGeneral
 		if errors.Is(catalogErr, context.DeadlineExceeded) {
 			code = clierror.ExitTemporary
@@ -228,7 +228,7 @@ func normalizeCatalogError(catalogErr *scopedb.Error) error {
 	}
 	if errors.Is(catalogErr, context.Canceled) {
 		code = clierror.ExitInterrupted
-		if catalogErr.Code != "catalog_commit_outcome_unknown" {
+		if catalogErr.CatalogOutcome != scopedb.CatalogMutationUnknown {
 			hint = ""
 		}
 	}

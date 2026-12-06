@@ -124,7 +124,7 @@ func (a *app) changeCatalog(cmd *cobra.Command, action string, options catalogOp
 			return err
 		}
 		plan.Version, plan.Endpoint, plan.WorkspaceID = 1, endpoint, access.WorkspaceID
-		plan.ETag, plan.CatalogResult = change.ETag, change
+		plan.ETag, plan.CatalogResult = change.Version, change
 		diff, err := catalogDiff(plan.Resource, plan.CatalogResult)
 		if err != nil {
 			return err
@@ -158,7 +158,7 @@ func (a *app) changeCatalog(cmd *cobra.Command, action string, options catalogOp
 	ctx, cancel := timeoutContext(cmd.Context(), options.requestTimeout)
 	defer cancel()
 	result, err := mutate(ctx, scopedb.CatalogOptions{
-		AllowDestructive: options.allowDestructive, IfMatch: plan.ETag,
+		AllowDestructive: options.allowDestructive, ExpectedVersion: plan.ETag,
 	})
 	if err != nil {
 		return err

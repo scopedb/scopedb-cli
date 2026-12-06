@@ -197,7 +197,7 @@ func TestInterruptedCatalogWriteReportsUnknownOutcome(t *testing.T) {
 	require.Equal(t, clierror.ExitInterrupted, code)
 	require.Equal(t, 1, writes)
 	require.Empty(t, out.String())
-	require.Contains(t, diagnostics.String(), "catalog_commit_outcome_unknown")
+	require.Contains(t, diagnostics.String(), "catalog mutation could not be confirmed")
 	require.Contains(t, diagnostics.String(), "read the catalog and plan again before retrying")
 	require.NotContains(t, diagnostics.String(), "fixture-secret")
 }
