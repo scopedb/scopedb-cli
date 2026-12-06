@@ -149,8 +149,8 @@ func TestInterruptedQueryReportsStatementOutcome(t *testing.T) {
 				case "POST /v1/statements/" + statementID + "/cancel":
 					cancelCalls++
 					require.NoError(t, r.Context().Err(), "cancellation must use a fresh context")
-					require.Equal(t, "json", r.URL.Query().Get("format"))
-					body = `{"statement_id":"` + statementID + `","status":"finished","created_at":"2026-09-09T00:00:00Z","progress":{},"result_set":{"metadata":{"fields":[{"name":"ready","data_type":"int"}],"num_rows":1},"format":"json","rows":[["1"]]}}`
+					require.Empty(t, r.URL.Query().Get("format"))
+					body = `{"statement_id":"` + statementID + `","status":"finished"}`
 				default:
 					t.Fatalf("unexpected request: %s %s", r.Method, r.URL.Path)
 				}

@@ -188,15 +188,8 @@ func TestQueryTimeoutReportsServerCancellation(t *testing.T) {
 				case "POST /v1/statements/" + statementID + "/cancel":
 					cancelCalls++
 					require.NoError(t, r.Context().Err(), "server cancellation must have a fresh context")
-					require.Equal(t, "json", r.URL.Query().Get("format"))
-					body = `{"statement_id":"` + statementID + `","status":"` + cancelStatus + `","created_at":"2026-09-09T00:00:00Z","progress":{}`
-					switch cancelStatus {
-					case "finished":
-						body += `,"result_set":{"metadata":{"fields":[{"name":"ready","data_type":"int"}],"num_rows":1},"format":"json","rows":[["1"]]}`
-					case "failed":
-						body += `,"error":{"code":"statement_failed","message":"unknown function UNKNOWN_FUNCTION"}`
-					}
-					body += `}`
+					require.Empty(t, r.URL.Query().Get("format"))
+					body = `{"statement_id":"` + statementID + `","status":"` + cancelStatus + `"}`
 					switch cancelStatus {
 					case "unavailable":
 						status = http.StatusServiceUnavailable
@@ -226,7 +219,7 @@ func TestQueryTimeoutReportsServerCancellation(t *testing.T) {
 				require.Contains(t, rendered, "do not rerun a statement with side effects")
 				require.NotContains(t, rendered, "could not be confirmed")
 			case "failed":
-				require.Contains(t, rendered, "statement failed: unknown function UNKNOWN_FUNCTION")
+				require.Contains(t, rendered, "statement already failed")
 				require.NotContains(t, rendered, "could not be confirmed")
 				require.NotContains(t, rendered, "retry")
 			default:

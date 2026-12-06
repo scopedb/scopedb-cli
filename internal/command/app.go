@@ -361,7 +361,7 @@ func NormalizeError(err error) error {
 			code = clierror.ExitTemporary
 		}
 		result := clierror.Wrap(code, interrupted.Error(), err)
-		if interrupted.CancelErr != nil {
+		if interrupted.CancelErr != nil || interrupted.CancelResult == nil {
 			result.Hint = "verify the statement's outcome before retrying; it may have completed or still be running"
 			return result
 		}
