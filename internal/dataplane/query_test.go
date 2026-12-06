@@ -31,6 +31,70 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+func TestExecuteChunkedResult(t *testing.T) {
+	const statementID = "01989a4e-4ee2-7e63-87a5-65ac3b5161dc"
+	const manifest = `{"statement_id":"` + statementID + `","status":"finished","created_at":"2026-09-09T00:00:00Z","progress":{},
+		"result_set":{"format":"json","delivery":"chunked","metadata":{"fields":[{"name":"n","data_type":"int"},{"name":"label","data_type":"string"}],"num_rows":3},
+		"chunks":[{"num_rows":2,"uncompressed_bytes":32},{"num_rows":1,"uncompressed_bytes":16}]}}`
+	for _, tc := range []struct {
+		name        string
+		rateLimited bool
+	}{
+		{name: "success"},
+		{name: "chunk 429", rateLimited: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var submissions atomic.Int32
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				w.Header().Set("Content-Type", "application/json")
+				status := http.StatusOK
+				var body string
+				switch r.Method + " " + r.URL.Path {
+				case "POST /v1/statements":
+					submissions.Add(1)
+					body = manifest
+				case "GET /v1/statements/" + statementID + "/chunks/0":
+					if tc.rateLimited {
+						w.Header().Set("Retry-After", "5")
+						status = http.StatusTooManyRequests
+						body = `{"code":"too_many_requests","message":"rate limited","retryable":true}`
+					} else {
+						body = `{"rows":[["1","a"],["2","b"]]}`
+					}
+				case "GET /v1/statements/" + statementID + "/chunks/1":
+					body = `{"rows":[["3","c"]]}`
+				default:
+					t.Errorf("unexpected request: %s %s", r.Method, r.URL.Path)
+					w.WriteHeader(http.StatusNotFound)
+					return
+				}
+				w.WriteHeader(status)
+				_, _ = io.WriteString(w, body)
+			}))
+			t.Cleanup(server.Close)
+
+			service := QueryService{HTTPClient: server.Client()}
+			result, err := service.Execute(t.Context(), auth.Access{Endpoint: server.URL, APIKey: "secret"}, "SELECT 1 AS ready")
+			require.Equal(t, int32(1), submissions.Load())
+			if tc.rateLimited {
+				var dataErr *scopedb.Error
+				require.ErrorAs(t, err, &dataErr)
+				require.False(t, dataErr.Retryable)
+				require.NotNil(t, dataErr.StatementID)
+				require.Equal(t, statementID, dataErr.StatementID.String())
+				require.Equal(t, http.StatusTooManyRequests, dataErr.HTTPStatus)
+				return
+			}
+			require.NoError(t, err)
+			require.Equal(t, statementID, result.StatementID)
+			require.Equal(t, uint64(3), result.TotalRows)
+			rows, err := result.ToValues()
+			require.NoError(t, err)
+			require.Equal(t, [][]scopedb.Value{{int64(1), "a"}, {int64(2), "b"}, {int64(3), "c"}}, rows)
+		})
+	}
+}
+
 func TestExecuteCancelsSubmittedStatementOnInterrupt(t *testing.T) {
 	const statementID = "01989a4e-4ee2-7e63-87a5-65ac3b5161dc"
 	for _, tc := range []struct {

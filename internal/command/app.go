@@ -451,7 +451,7 @@ func NormalizeError(err error) error {
 		}
 		result := clierror.Wrap(code, dataErr.Error(), err)
 		result.RequestID = dataErr.RequestID
-		if dataErr.RetryAfter > 0 {
+		if dataErr.Retryable && dataErr.RetryAfter > 0 {
 			result.Hint = "retry after " + dataErr.RetryAfter.Round(time.Second).String()
 		}
 		return result

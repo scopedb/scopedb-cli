@@ -56,6 +56,61 @@ func TestQueryWritesResultsToStdout(t *testing.T) {
 	}
 }
 
+func TestQueryChunkedResult(t *testing.T) {
+	const statementID = "01989a4e-4ee2-7e63-87a5-65ac3b5161dc"
+	const manifest = `{"statement_id":"` + statementID + `","status":"finished","created_at":"2026-09-09T00:00:00Z","progress":{},
+		"result_set":{"format":"json","delivery":"chunked","metadata":{"fields":[{"name":"n","data_type":"int"},{"name":"label","data_type":"string"}],"num_rows":3},
+		"chunks":[{"num_rows":2,"uncompressed_bytes":32},{"num_rows":1,"uncompressed_bytes":16}]}}`
+	for _, tc := range []struct {
+		name        string
+		rateLimited bool
+	}{
+		{name: "success"},
+		{name: "chunk 429", rateLimited: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			submissions := 0
+			out, err := runQueryWithTransport(t, func(r *http.Request) (*http.Response, error) {
+				header := http.Header{"Content-Type": []string{"application/json"}}
+				status := http.StatusOK
+				var body string
+				switch r.Method + " " + r.URL.Path {
+				case "POST /v1/statements":
+					submissions++
+					body = manifest
+				case "GET /v1/statements/" + statementID + "/chunks/0":
+					if tc.rateLimited {
+						header.Set("Retry-After", "5")
+						status = http.StatusTooManyRequests
+						body = `{"code":"too_many_requests","message":"rate limited","retryable":true}`
+					} else {
+						body = `{"rows":[["1","a"],["2","b"]]}`
+					}
+				case "GET /v1/statements/" + statementID + "/chunks/1":
+					body = `{"rows":[["3","c"]]}`
+				default:
+					t.Fatalf("unexpected request: %s %s", r.Method, r.URL.Path)
+				}
+				return &http.Response{StatusCode: status, Header: header, Body: io.NopCloser(strings.NewReader(body)), Request: r}, nil
+			}, "--format", "json")
+			require.Equal(t, 1, submissions)
+			if tc.rateLimited {
+				var dataErr *scopedb.Error
+				require.ErrorAs(t, err, &dataErr)
+				require.False(t, dataErr.Retryable)
+				require.NotNil(t, dataErr.StatementID)
+				require.Equal(t, statementID, dataErr.StatementID.String())
+				require.Equal(t, clierror.ExitGeneral, clierror.ExitCode(err))
+				require.NotContains(t, clierror.Render(err), "retry after")
+				require.Empty(t, out)
+				return
+			}
+			require.NoError(t, err)
+			require.JSONEq(t, `[{"n":1,"label":"a"},{"n":2,"label":"b"},{"n":3,"label":"c"}]`, out)
+		})
+	}
+}
+
 func TestQueryWaitLimitExpires(t *testing.T) {
 	out, err := runQueryWithTransport(t, func(r *http.Request) (*http.Response, error) {
 		<-r.Context().Done()

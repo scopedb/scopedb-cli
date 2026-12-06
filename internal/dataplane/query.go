@@ -96,6 +96,13 @@ func (s *QueryService) Execute(ctx context.Context, access auth.Access, statemen
 		return &QueryResult{ResultSet: result, StatementID: handle.ID().String()}, nil
 	}
 	if !errors.Is(err, context.Canceled) && !errors.Is(err, context.DeadlineExceeded) {
+		var dataErr *scopedb.Error
+		if errors.As(err, &dataErr) {
+			dataErr.Retryable = false
+			if dataErr.StatementID == nil {
+				dataErr.StatementID = new(handle.ID())
+			}
+		}
 		return nil, err
 	}
 
