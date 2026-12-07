@@ -37,6 +37,13 @@ type catalogPlan struct {
 	scopedb.CatalogResult[json.RawMessage]
 }
 
+func (p *catalogPlan) checkDestructive(allowed bool) error {
+	if p.Destructive && !allowed {
+		return usageError("changes may permanently lose data; review the plan and pass --allow-destructive")
+	}
+	return nil
+}
+
 func (a *app) changeCatalog(cmd *cobra.Command, action string, options catalogOptions) error {
 	resource, err := options.resource(cmd)
 	if err != nil {
@@ -136,23 +143,21 @@ func (a *app) changeCatalog(cmd *cobra.Command, action string, options catalogOp
 		} else if _, err := fmt.Fprintln(a.errOut, "No changes."); err != nil {
 			return err
 		}
-		if plan.Destructive {
-			if _, err := fmt.Fprintln(a.errOut, "Warning: these changes may permanently lose data."); err != nil {
+		if action == "plan" {
+			if err := writeCatalog(a.out, plan, options.format); err != nil {
 				return err
 			}
-		}
-		if action == "plan" {
-			return writeCatalog(a.out, plan, options.format)
+			return plan.checkDestructive(options.allowDestructive)
 		}
 		if (diff != "" || plan.Destructive) && !options.yes {
-			if err := a.confirmCatalog(cmd.Context(), options.file == "-"); err != nil {
+			if err := a.confirmCatalog(cmd.Context(), options.file == "-", plan.Destructive && !options.allowDestructive); err != nil {
 				return err
 			}
 			options.allowDestructive = options.allowDestructive || plan.Destructive
 		}
 	}
-	if plan.Destructive && !options.allowDestructive {
-		return usageError("changes may permanently lose data; review the plan and pass --allow-destructive")
+	if err := plan.checkDestructive(options.allowDestructive); err != nil {
+		return err
 	}
 	// Time spent reviewing the diff does not consume the commit timeout.
 	ctx, cancel := timeoutContext(cmd.Context(), options.requestTimeout)
@@ -176,9 +181,14 @@ func (a *app) changeCatalog(cmd *cobra.Command, action string, options catalogOp
 	return nil
 }
 
-func (a *app) confirmCatalog(ctx context.Context, stdinConsumed bool) error {
+func (a *app) confirmCatalog(ctx context.Context, stdinConsumed, warnDestructive bool) error {
 	if stdinConsumed || !a.isInputTerminal() {
 		return usageError("confirmation requires interactive input; pass --yes or apply a saved plan")
+	}
+	if warnDestructive {
+		if _, err := fmt.Fprintln(a.errOut, "Warning: these changes may permanently lose data."); err != nil {
+			return err
+		}
 	}
 	answer, err := a.readLine(ctx, "Apply these catalog changes? [y/N] ")
 	if err != nil {

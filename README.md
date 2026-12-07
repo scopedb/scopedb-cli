@@ -94,7 +94,7 @@ scope catalog apply --table scopedb.public.events -f events.yaml
 
 `list` supports databases, schemas, tables, and views. Limit schemas with `--database`; limit tables or views with `--database` or `--schema`. Returned names are fully qualified and can be passed to `get`.
 
-A definition replaces the complete selected resource: omitted objects and fields are cleared. Start from `get` when editing an existing resource. `apply -f` displays a YAML diff on stderr and asks for confirmation, defaulting to no. Confirm with `y` or `yes`; changes that may permanently lose data display a warning first. Automation requires `--yes` and additionally `--allow-destructive` to permit data loss. Input files accept YAML or JSON, and `-f -` reads stdin; when stdin carries the definition, pass `--yes` or use a saved plan.
+A definition replaces the complete selected resource and clears omitted objects and fields. Start from `get` when editing an existing resource. `apply -f` displays a YAML diff on stderr and asks for confirmation, defaulting to no. Confirm with `y` or `yes`. Changes that may permanently lose data display a warning before the prompt unless you pass `--allow-destructive`. Automation requires `--yes` and additionally `--allow-destructive` to permit data loss. Input files accept YAML or JSON. When reading the definition from stdin with `-f -`, pass `--yes` or use a saved plan.
 
 Save a plan for review and apply it later:
 
@@ -104,7 +104,7 @@ scope catalog apply --plan plan.yaml
 scope catalog apply --table scopedb.public.events -f events.yaml --yes --format json > applied.json
 ```
 
-`plan` writes the plan to stdout and the diff to stderr. A plan contains the requested change, its preview, and the target connection, workspace, and catalog version. Plans can contain custom storage credentials from the source definition; protect them like the source configuration.
+`plan` writes the complete reusable plan to stdout and the diff to stderr. If the preview shows a destructive change, the command still writes both outputs and then exits with a usage error (code 2) unless you pass `--allow-destructive`. A plan contains the requested change, its preview, and the target connection, workspace, and catalog version. Plans can contain custom storage credentials from the source definition. Protect them like the source configuration.
 
 `apply --plan` submits the saved request without another preview or prompt; destructive plans require `--allow-destructive`. If the catalog or connection has changed, apply fails. Regenerate and review the plan after editing its source or changing the target. `--plan -` reads a saved plan from stdin.
 

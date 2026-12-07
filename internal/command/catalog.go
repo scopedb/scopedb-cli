@@ -100,6 +100,7 @@ func (a *app) newCatalogPlanCommand() *cobra.Command {
 		},
 	}
 	options.addFlags(command)
+	command.Flags().BoolVar(&options.allowDestructive, "allow-destructive", false, "allow changes that may permanently lose data")
 	command.Flags().StringVarP(&options.file, "file", "f", "", "definition file; use - for stdin")
 	return command
 }

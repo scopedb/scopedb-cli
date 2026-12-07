@@ -33,7 +33,7 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func TestCatalogPlanApply(t *testing.T) {
+func TestCatalogPlanAndApply(t *testing.T) {
 	fake, store := setupDataPlaneLogin(t, "https://data.example.com/prefix/")
 	fake.Workspaces = append(fake.Workspaces, workspaceFixture("ws-2", "Beta"))
 	fake.Details["ws-2"] = fake.Details["ws-1"]
@@ -73,23 +73,37 @@ func TestCatalogPlanApply(t *testing.T) {
 		root.SetArgs(args)
 		return NormalizeError(root.ExecuteContext(t.Context()))
 	}
-	require.NoError(t, run("name: a/b\ncomment: yes\nstorage:\n  secret_access_key: storage-secret\n", "catalog", "plan", "--table", "db.public.`a/b`", "-f", "-"))
+	definition := "name: a/b\ncomment: yes\nstorage:\n  secret_access_key: storage-secret\n"
+	args := []string{"catalog", "plan", "--table", "db.public.`a/b`", "-f", "-"}
+	err := run(definition, args...)
+	require.Equal(t, clierror.ExitUsage, clierror.ExitCode(err))
+	require.ErrorContains(t, err, "--allow-destructive")
 	saved := out.String()
+	diff := diagnostics.String()
 	require.NotContains(t, saved, "fixture-secret")
-	require.NotContains(t, diagnostics.String(), "storage-secret")
-	require.Contains(t, diagnostics.String(), "+++ table db.public.`a/b` after")
 	require.Contains(t, saved, "etag:")
-	require.Zero(t, writes)
-	require.ErrorContains(t, run(saved, "catalog", "apply", "--plan", "-"), "--allow-destructive")
-	require.Zero(t, writes)
 	require.Contains(t, saved, "destructive: true")
+	require.Contains(t, diff, "+++ table db.public.`a/b` after")
+	require.NotContains(t, diff, "storage-secret")
+	require.NotContains(t, diff, "Warning:")
+	require.Zero(t, writes)
+
+	require.NoError(t, run(definition, append(args, "--allow-destructive")...))
+	require.Equal(t, saved, out.String())
+	require.Equal(t, diff, diagnostics.String())
+	require.Zero(t, writes)
+
+	err = run(saved, "catalog", "apply", "--plan", "-")
+	require.Equal(t, clierror.ExitUsage, clierror.ExitCode(err))
+	require.ErrorContains(t, err, "--allow-destructive")
+	require.Zero(t, writes)
 	require.NoError(t, run(saved, "catalog", "apply", "--plan", "-", "--allow-destructive"))
 	require.Equal(t, 1, writes)
-	require.Equal(t, 1, plans, "saved plan must not be refreshed before applying")
+	require.Equal(t, 2, plans, "saved plan must not be refreshed before applying")
 	require.Equal(t, "Applied.\n", diagnostics.String(), "saved plans apply without redisplaying the reviewed diff")
 	require.Contains(t, out.String(), "destructive: true")
 	saveStoredLogin(t, store, fake.URL, "ws-2")
-	err := run(saved, "catalog", "apply", "--plan", "-")
+	err = run(saved, "catalog", "apply", "--plan", "-")
 	require.Equal(t, clierror.ExitUsage, clierror.ExitCode(err))
 	require.Equal(t, 1, writes, "a saved plan must not cross workspaces at the same endpoint")
 	saveStoredLogin(t, store, fake.URL, "ws-1")
@@ -99,7 +113,7 @@ func TestCatalogPlanApply(t *testing.T) {
 	require.Contains(t, clierror.Render(err), "generate a new plan")
 	require.Contains(t, clierror.Render(err), "HTTP 412: catalog_version_mismatch")
 	require.Equal(t, 2, writes, "version conflict must not trigger an automatic retry")
-	require.Equal(t, 1, plans)
+	require.Equal(t, 2, plans)
 	require.Empty(t, out.String())
 }
 
@@ -116,9 +130,10 @@ func TestCatalogApplyConfirmation(t *testing.T) {
 		{name: "enter declines", input: "\n", destructive: true, wantCode: clierror.ExitInterrupted},
 		{name: "yes", input: "yes\n", destructive: true, wantWrites: 1},
 		{name: "y", input: "y\n", wantWrites: 1},
-		{name: "non-interactive input cannot confirm", input: "yes\n", nonInteractive: true, wantCode: clierror.ExitUsage},
+		{name: "non-interactive input cannot confirm", input: "yes\n", nonInteractive: true, destructive: true, wantCode: clierror.ExitUsage},
 		{name: "eof", input: "", destructive: true, wantCode: clierror.ExitInterrupted},
 		{name: "decline", input: "no\n", destructive: true, wantCode: clierror.ExitInterrupted},
+		{name: "destructive allowed still prompts", input: "no\n", destructive: true, allowDestructive: true, wantCode: clierror.ExitInterrupted},
 		{name: "safe automation", yes: true, wantWrites: 1},
 		{name: "destructive automation denied", yes: true, destructive: true, wantCode: clierror.ExitUsage},
 		{name: "destructive automation allowed", yes: true, destructive: true, allowDestructive: true, wantWrites: 1},
@@ -152,8 +167,13 @@ func TestCatalogApplyConfirmation(t *testing.T) {
 			} else {
 				require.NoError(t, err)
 			}
-			if tc.destructive {
-				require.Contains(t, diagnostics.String(), "permanently lose data")
+			if tc.destructive && !tc.allowDestructive && !tc.yes && !tc.nonInteractive {
+				require.Contains(t, diagnostics.String(), "Warning: these changes may permanently lose data.\nApply these catalog changes?")
+			} else {
+				require.NotContains(t, diagnostics.String(), "Warning:")
+			}
+			if tc.yes && tc.destructive && !tc.allowDestructive {
+				require.ErrorContains(t, err, "--allow-destructive")
 			}
 			require.Equal(t, tc.wantWrites, writes)
 			require.Contains(t, diagnostics.String(), "-- name: old")
@@ -195,6 +215,7 @@ func TestCatalogDrop(t *testing.T) {
 			require.NoError(t, root.ExecuteContext(t.Context()))
 			require.Equal(t, 2, requests)
 			require.JSONEq(t, `{"before":{"name":"t"},"after":`+tc.after+`,"destructive":true}`, out.String())
+			require.NotContains(t, diagnostics.String(), "Warning:")
 		})
 	}
 }
