@@ -4,6 +4,10 @@ All significant changes to this project will be documented in this file.
 
 ## Unreleased
 
+### Breaking changes
+
+* `scope catalog plan` exits with code 2 for destructive changes after writing the plan to stdout and the diff to stderr. Pass `--allow-destructive` to keep a successful exit status for these previews.
+
 ### Improvements
 
 * Running `scope auth login` while already logged in now prompts to re-authenticate on interactive terminals (revoking the replaced session once the new login is saved) and otherwise keeps and reports the active login with exit code 0, instead of failing with `already logged in`.
