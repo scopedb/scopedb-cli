@@ -23,7 +23,7 @@ const (
 	envWorkspaceID = "SCOPEDB_WORKSPACE_ID"
 	// envToken carries an OIDC token issued by the CI environment's provider.
 	// Provider-specific token requests happen outside the CLI: GitHub Actions
-	// jobs use the scopedb/login-action action, other CI systems export their
+	// jobs use the scopedb/scopedb-actions action, other CI systems export their
 	// provider's token directly.
 	envToken = "SCOPEDB_OIDC_TOKEN"
 )

@@ -62,7 +62,7 @@ To end your login session, run `scope auth logout`. Logout does not revoke appli
 
 ## Run in CI without a login
 
-In GitHub Actions, the `scopedb/login-action` action signs data commands in with the job's OIDC token, without `scope auth login` and without a stored credential:
+In GitHub Actions, [`scopedb/scopedb-actions`](https://github.com/scopedb/scopedb-actions) installs the `scope` CLI and signs data commands in with the job's OIDC token, without `scope auth login` and without a stored credential:
 
 ```yaml
 permissions:
@@ -74,18 +74,14 @@ jobs:
     environment: production
     steps:
       - uses: actions/checkout@v7
-      - name: Install the ScopeDB CLI
-        run: |
-          curl -fsSL "https://github.com/scopedb/scopedb-cli/releases/download/v<version>/scope_<version>_linux_amd64.tar.gz" | tar -xz -C "$RUNNER_TEMP"
-          sudo install -m 0755 "$RUNNER_TEMP/scope" /usr/local/bin/scope
-      - uses: scopedb/login-action@v1
+      - uses: scopedb/scopedb-actions@v1
         with:
           workspace-id: "0123456789ab"
       - run: scope catalog plan --file catalog.yaml --format json > plan.json
       - run: scope catalog apply --plan plan.json
 ```
 
-`<version>` is a ScopeDB CLI release that supports OIDC sign-in, written without the leading `v`; see [Install](../README.md#install) for the release archives. The action only exports `SCOPEDB_WORKSPACE_ID` and `SCOPEDB_OIDC_TOKEN`; the job checks out the repository and installs the CLI itself.
+Pass `version` to pin an exact release or semver range (for example `'0.3.0'` or `'0.3.x'`), or omit it to install the latest release. The action installs `scope` and exports `SCOPEDB_WORKSPACE_ID` and `SCOPEDB_OIDC_TOKEN` for subsequent steps.
 
 Each `scope` invocation exchanges the token for a short-lived workspace credential. The CLI persists neither the token nor the exchanged credential; the action hands the token to later steps through the runner's `$GITHUB_ENV` file, masked in logs. A stored login takes precedence when one exists, and management commands such as `scope workspace` and `scope api-key` still require one. A workspace owner must first create an OpenID Connect trust policy in the Console matching the token's `sub` claim; on GitHub Actions the job's `environment` shapes that claim, so environment protection rules can gate the token before it is issued.
 
