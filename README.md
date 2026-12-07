@@ -60,7 +60,7 @@ scope query 'FROM system.tables LIMIT 10'
 
 Login keeps your active workspace or picks an available one automatically. Pass `--workspace <id>` during login, or run `scope workspace list` and `scope workspace use <id>` to switch between workspaces you own or share (workspace commands take IDs, not display names). If a new account still needs approval or its first workspace, open the Console with `scope console --open`, then select the workspace with `scope workspace use <id>`. `scope console [page]` also provides shortcuts to `home`, `query`, `data`, `keys`, and `connect`.
 
-In CI jobs that issue OIDC tokens, `scope query`, `scope catalog`, and `scope doctor` can run without `scope auth login`: set `SCOPEDB_WORKSPACE_ID` and `SCOPEDB_OIDC_TOKEN` (supplied on GitHub Actions by `scopedb/login-action`) against a workspace with a matching OpenID Connect trust policy. See [Run in CI without a login](docs/connect.md#run-in-ci-without-a-login).
+In CI jobs that issue OIDC tokens, `scope query`, `scope catalog`, and `scope doctor` can run without `scope auth login`: set `SCOPEDB_WORKSPACE_ID` and `SCOPEDB_OIDC_TOKEN` (supplied on GitHub Actions by [`scopedb/scopedb-actions`](https://github.com/scopedb/scopedb-actions)) against a workspace with a matching OpenID Connect trust policy. See [Run in CI without a login](docs/connect.md#run-in-ci-without-a-login).
 
 ## Query output
 
