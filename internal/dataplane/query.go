@@ -30,7 +30,7 @@ import (
 type InterruptedError struct {
 	StatementID  string
 	Cause        error
-	CancelResult *scopedb.StatementSnapshot
+	CancelResult *scopedb.StatementCancelResult
 	CancelErr    error
 }
 
@@ -46,13 +46,16 @@ func (e *InterruptedError) Error() string {
 	if e.CancelErr != nil {
 		return fmt.Sprintf("%s; server cancellation could not be confirmed: %v", message, e.CancelErr)
 	}
+	if e.CancelResult == nil {
+		return message + "; server cancellation could not be confirmed"
+	}
 	switch e.CancelResult.Status {
 	case scopedb.StatementStatusCancelled:
 		return message + "; server cancellation confirmed"
 	case scopedb.StatementStatusFinished:
 		return message + "; statement already completed"
 	case scopedb.StatementStatusFailed:
-		return message + "; statement failed: " + e.CancelResult.Error.Message
+		return message + "; statement already failed"
 	default:
 		return fmt.Sprintf("%s; server cancellation could not be confirmed (status %s)", message, e.CancelResult.Status)
 	}
@@ -93,6 +96,13 @@ func (s *QueryService) Execute(ctx context.Context, access auth.Access, statemen
 		return &QueryResult{ResultSet: result, StatementID: handle.ID().String()}, nil
 	}
 	if !errors.Is(err, context.Canceled) && !errors.Is(err, context.DeadlineExceeded) {
+		var dataErr *scopedb.Error
+		if errors.As(err, &dataErr) {
+			dataErr.Retryable = false
+			if dataErr.StatementID == nil {
+				dataErr.StatementID = new(handle.ID())
+			}
+		}
 		return nil, err
 	}
 

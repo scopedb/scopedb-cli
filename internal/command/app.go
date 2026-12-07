@@ -361,7 +361,7 @@ func NormalizeError(err error) error {
 			code = clierror.ExitTemporary
 		}
 		result := clierror.Wrap(code, interrupted.Error(), err)
-		if interrupted.CancelErr != nil {
+		if interrupted.CancelErr != nil || interrupted.CancelResult == nil {
 			result.Hint = "verify the statement's outcome before retrying; it may have completed or still be running"
 			return result
 		}
@@ -451,7 +451,7 @@ func NormalizeError(err error) error {
 		}
 		result := clierror.Wrap(code, dataErr.Error(), err)
 		result.RequestID = dataErr.RequestID
-		if dataErr.RetryAfter > 0 {
+		if dataErr.Retryable && dataErr.RetryAfter > 0 {
 			result.Hint = "retry after " + dataErr.RetryAfter.Round(time.Second).String()
 		}
 		return result
