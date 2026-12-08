@@ -94,6 +94,8 @@ scope catalog apply --table scopedb.public.events -f events.yaml
 
 `list` supports databases, schemas, tables, and views. Limit schemas with `--database`; limit tables or views with `--database` or `--schema`. Returned names are fully qualified and can be passed to `get`.
 
+Run `scope catalog stats --table scopedb.public.events` to see the row count and compressed and uncompressed sizes. The default table uses binary units such as MiB. Add `--format json` for exact byte counts.
+
 A definition replaces the complete selected resource and clears omitted objects and fields. Start from `get` when editing an existing resource. `apply -f` displays a YAML diff on stderr and asks for confirmation, defaulting to no. Confirm with `y` or `yes`. Changes that may permanently lose data display a warning before the prompt unless you pass `--allow-destructive`. Automation requires `--yes` and additionally `--allow-destructive` to permit data loss. Input files accept YAML or JSON. When reading the definition from stdin with `-f -`, pass `--yes` or use a saved plan.
 
 Save a plan for review and apply it later:
@@ -116,7 +118,7 @@ scope catalog drop --all --yes --allow-destructive
 
 `drop` requires a resource scope or `--all` to clear the tenant's complete user catalog. It previews the deletion and uses the same confirmation rules as apply. Data loss risks include removing tables or physical columns, shortening retention, and changing deduplication on existing tables; the server checks each request independently.
 
-All commands write structured results to stdout, using YAML by default or JSON with `--format json`. Apply and drop return the actual before/after definitions and `destructive` flag. Diffs, warnings, prompts, and progress go to stderr. Use shell redirection to save results; the shell controls file replacement and permissions.
+Catalog lists, definitions, plans, and change results use YAML by default or JSON with `--format json`. All results go to stdout. Apply and drop return the actual before/after definitions and `destructive` flag. Diffs, warnings, prompts, and progress go to stderr. Use shell redirection to save results; the shell controls file replacement and permissions.
 
 `--request-timeout` limits each Catalog request, defaulting to five minutes; `0` disables this limit. Preview and commit each receive the full budget; input, authentication, and time spent reviewing a diff do not consume it. Authentication requests retain their separate control-plane timeout. A timeout or interrupted connection during commit can leave the outcome unknown. The CLI never automatically retries a Catalog write. If a write succeeds but reporting its result fails, the error says it was applied. Read the catalog before deciding whether to submit another change.
 

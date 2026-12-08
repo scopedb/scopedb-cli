@@ -28,10 +28,11 @@ import (
 // InterruptedError records a client interruption or timeout and the server's
 // response to the subsequent cancellation request.
 type InterruptedError struct {
-	StatementID  string
-	Cause        error
-	CancelResult *scopedb.StatementSnapshot
-	CancelErr    error
+	StatementID    string
+	Cause          error
+	CancelResult   *scopedb.StatementCancelResult
+	FailureMessage string
+	CancelErr      error
 }
 
 func (e *InterruptedError) Error() string {
@@ -52,7 +53,10 @@ func (e *InterruptedError) Error() string {
 	case scopedb.StatementStatusFinished:
 		return message + "; statement already completed"
 	case scopedb.StatementStatusFailed:
-		return message + "; statement failed: " + e.CancelResult.Error.Message
+		if e.FailureMessage != "" {
+			return message + "; statement failed: " + e.FailureMessage
+		}
+		return message + "; statement failed"
 	default:
 		return fmt.Sprintf("%s; server cancellation could not be confirmed (status %s)", message, e.CancelResult.Status)
 	}
@@ -90,7 +94,7 @@ func (s *QueryService) Execute(ctx context.Context, access auth.Access, statemen
 	}
 	result, err := handle.Wait(ctx)
 	if err == nil {
-		return &QueryResult{ResultSet: result, StatementID: handle.ID().String()}, nil
+		return &QueryResult{ResultSet: result, StatementID: handle.ID()}, nil
 	}
 	if !errors.Is(err, context.Canceled) && !errors.Is(err, context.DeadlineExceeded) {
 		return nil, err
@@ -99,10 +103,16 @@ func (s *QueryService) Execute(ctx context.Context, access auth.Access, statemen
 	cancelCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	cancelResult, cancelErr := handle.Cancel(cancelCtx)
-	return nil, &InterruptedError{
-		StatementID:  handle.ID().String(),
+	interrupted := &InterruptedError{
+		StatementID:  handle.ID(),
 		Cause:        err,
 		CancelResult: cancelResult,
 		CancelErr:    cancelErr,
 	}
+	if cancelResult != nil && cancelResult.Status == scopedb.StatementStatusFailed {
+		if snapshot := handle.Snapshot(); snapshot != nil && snapshot.Error != nil {
+			interrupted.FailureMessage = snapshot.Error.Message
+		}
+	}
+	return nil, interrupted
 }

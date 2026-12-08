@@ -38,10 +38,10 @@ type catalogOptions struct {
 
 func (a *app) newCatalogCommand() *cobra.Command {
 	command := &cobra.Command{
-		Use: "catalog", Short: "List, get, plan, apply, or drop catalog resources",
+		Use: "catalog", Short: "Browse catalog resources, inspect table statistics, and manage definitions",
 		Long: "Manage complete catalog resources. Omitted objects and fields are cleared.\n\nGet, apply, and plan default to the entire tenant. Select one resource with\n--database DB, --schema DB.SCHEMA, --table DB.SCHEMA.TABLE, or --view DB.SCHEMA.VIEW.\nNames must be fully qualified; use backticks for dots or special characters.\nDefinitions and plans use YAML (or JSON with --format json).",
 	}
-	command.AddCommand(a.newCatalogGetCommand(), a.newCatalogListCommand(), a.newCatalogPlanCommand(), a.newCatalogApplyCommand(), a.newCatalogDropCommand())
+	command.AddCommand(a.newCatalogGetCommand(), a.newCatalogListCommand(), a.newCatalogStatsCommand(), a.newCatalogPlanCommand(), a.newCatalogApplyCommand(), a.newCatalogDropCommand())
 	return command
 }
 
@@ -170,15 +170,7 @@ func (a *app) readCatalogResource(cmd *cobra.Command, list string, options catal
 	if err != nil {
 		return err
 	}
-	rt, err := a.runtime(cmd)
-	if err != nil {
-		return err
-	}
-	access, err := rt.auth.ResolveDataAccess(cmd.Context())
-	if err != nil {
-		return err
-	}
-	client, err := scopedb.NewClient(scopedb.Config{Endpoint: access.Endpoint, APIKey: access.APIKey, HTTPClient: a.httpClient})
+	client, err := a.catalogReadClient(cmd)
 	if err != nil {
 		return err
 	}
@@ -198,6 +190,18 @@ func (a *app) readCatalogResource(cmd *cobra.Command, list string, options catal
 		return writeCatalog(a.out, names, options.format)
 	}
 	return writeCatalog(a.out, snapshot.Definition, options.format)
+}
+
+func (a *app) catalogReadClient(cmd *cobra.Command) (*scopedb.Client, error) {
+	rt, err := a.runtime(cmd)
+	if err != nil {
+		return nil, err
+	}
+	access, err := rt.auth.ResolveDataAccess(cmd.Context())
+	if err != nil {
+		return nil, err
+	}
+	return scopedb.NewClient(scopedb.Config{Endpoint: access.Endpoint, APIKey: access.APIKey, HTTPClient: a.httpClient})
 }
 
 func normalizeCatalogError(catalogErr *scopedb.Error) error {
@@ -220,7 +224,8 @@ func normalizeCatalogError(catalogErr *scopedb.Error) error {
 		code = clierror.ExitUsage
 		hint = "review a new plan and pass --allow-destructive to permit data loss"
 	}
-	if catalogErr.Code == "catalog_commit_outcome_unknown" {
+	unknownCommit := catalogErr.CatalogOutcome == scopedb.CatalogMutationUnknown && catalogErr.HTTPStatus != http.StatusPreconditionFailed
+	if unknownCommit {
 		code = clierror.ExitGeneral
 		if errors.Is(catalogErr, context.DeadlineExceeded) {
 			code = clierror.ExitTemporary
@@ -229,13 +234,15 @@ func normalizeCatalogError(catalogErr *scopedb.Error) error {
 	}
 	if errors.Is(catalogErr, context.Canceled) {
 		code = clierror.ExitInterrupted
-		if catalogErr.Code != "catalog_commit_outcome_unknown" {
+		if !unknownCommit {
 			hint = ""
 		}
 	}
 	message := catalogErr.Message
 	if catalogErr.Code != "" {
 		message = catalogErr.Code + ": " + message
+	} else if unknownCommit {
+		message = "catalog_commit_outcome_unknown: " + message
 	}
 	if catalogErr.HTTPStatus != 0 {
 		message = fmt.Sprintf("HTTP %d: %s", catalogErr.HTTPStatus, message)

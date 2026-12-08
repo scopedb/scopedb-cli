@@ -265,6 +265,8 @@ func TestCatalogRequestFailures(t *testing.T) {
 		{name: "partial version conflict", action: "apply", status: 412, cause: io.ErrUnexpectedEOF, code: clierror.ExitGeneral, partial: true},
 		{name: "invalid apply response", action: "apply", code: clierror.ExitGeneral, invalidResponse: true},
 		{name: "cancel get body", action: "get", cause: context.Canceled, code: clierror.ExitInterrupted, partial: true},
+		{name: "table stats not found", action: "stats", status: http.StatusNotFound, code: clierror.ExitNotFound},
+		{name: "table stats forbidden", action: "stats", status: http.StatusForbidden, code: clierror.ExitAuth},
 		{name: "cancel plan body", action: "plan", cause: context.Canceled, code: clierror.ExitInterrupted, partial: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -296,7 +298,7 @@ func TestCatalogRequestFailures(t *testing.T) {
 				}),
 			})
 			args := []string{"catalog", tc.action, "--table", "db.public.t"}
-			if tc.action != "get" {
+			if apply || tc.action == "plan" {
 				args = append(args, "-f", "-")
 			}
 			if apply {
@@ -321,6 +323,7 @@ func TestCatalogRequestFailures(t *testing.T) {
 					require.Contains(t, clierror.Render(err), "generate a new plan")
 					require.NotContains(t, clierror.Render(err), "catalog_commit_outcome_unknown")
 				} else {
+					require.Contains(t, clierror.Render(err), "catalog_commit_outcome_unknown")
 					require.Contains(t, clierror.Render(err), "read the catalog")
 				}
 			} else {
@@ -396,6 +399,63 @@ func TestCatalogBrowse(t *testing.T) {
 		expected, err := json.Marshal(table)
 		require.NoError(t, err)
 		require.JSONEq(t, string(expected), out.String())
+	}
+}
+
+func TestCatalogStats(t *testing.T) {
+	fake, _ := setupDataPlaneLogin(t, "https://data.example.com/prefix")
+	const tableName = "db.`Audit.Log`.`Events/a``b`"
+	run := func(body string, flags ...string) string {
+		t.Helper()
+		client := fake.dataClient(func(r *http.Request) (*http.Response, error) {
+			require.Equal(t, http.MethodGet, r.Method)
+			require.Equal(t, "/prefix/v1/catalog/databases/db/schemas/Audit.Log/tables/Events%2Fa%60b/stats", r.URL.EscapedPath())
+			require.Equal(t, "Bearer fixture-secret", r.Header.Get("Authorization"))
+			return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(body)), Request: r}, nil
+		})
+		out, diagnostics, err := runCommandWith(t, Dependencies{HTTPClient: client}, append([]string{"catalog", "stats", "--table", "DB.`Audit.Log`.`Events/a``b`"}, flags...)...)
+		require.NoError(t, err)
+		require.Empty(t, diagnostics)
+		return out
+	}
+
+	out := run(`{"num_rows":37,"compressed_bytes":1536,"uncompressed_bytes":45717913}`)
+	require.Contains(t, out, tableName)
+	require.Regexp(t, `Rows\s+│\s+37\s`, out)
+	require.Regexp(t, `Compressed size\s+│\s+1\.5 KiB\s`, out)
+	require.Regexp(t, `Uncompressed size\s+│\s+43\.6 MiB\s`, out)
+
+	out = run(`{"num_rows":null,"compressed_bytes":0,"uncompressed_bytes":null}`, "--format", "table")
+	require.Regexp(t, `Rows\s+│\s+0\s`, out)
+	require.Regexp(t, `Compressed size\s+│\s+0 B\s`, out)
+	require.Regexp(t, `Uncompressed size\s+│\s+0 B\s`, out)
+
+	out = run(`{"num_rows":9007199254740993,"compressed_bytes":9007199254740995,"uncompressed_bytes":9223372036854775807}`, "--format", "json")
+	var counts map[string]json.RawMessage
+	require.NoError(t, json.Unmarshal([]byte(out), &counts))
+	require.Equal(t, map[string]json.RawMessage{
+		"table":              json.RawMessage(strconv.Quote(tableName)),
+		"num_rows":           json.RawMessage("9007199254740993"),
+		"compressed_bytes":   json.RawMessage("9007199254740995"),
+		"uncompressed_bytes": json.RawMessage("9223372036854775807"),
+	}, counts)
+}
+
+func TestCatalogStatsUsage(t *testing.T) {
+	for _, tc := range []struct {
+		args    []string
+		message string
+	}{
+		{nil, "--table DB.SCHEMA.TABLE"},
+		{[]string{"--table", "db.events"}, "3 name component"},
+		{[]string{"--table", "db.public.`events"}, "unclosed backtick"},
+		{[]string{"--table", "db.public.events", "--format", "yaml"}, "use table or json"},
+		{[]string{"--table", "db.public.events", "--request-timeout", "-1s"}, "--request-timeout must not be negative"},
+	} {
+		out, _, err := runCommand(t, append([]string{"catalog", "stats"}, tc.args...)...)
+		require.Equal(t, clierror.ExitUsage, clierror.ExitCode(err))
+		require.ErrorContains(t, err, tc.message)
+		require.Empty(t, out)
 	}
 }
 
@@ -501,6 +561,8 @@ func TestCatalogRequestTimeout(t *testing.T) {
 		requests int
 	}{
 		{[]string{"get", "--request-timeout", "2m"}, 2 * time.Minute, 1},
+		{[]string{"stats", "--table", "db.public.t", "--request-timeout", "2m"}, 2 * time.Minute, 1},
+		{[]string{"stats", "--table", "db.public.t", "--request-timeout", "0"}, 0, 1},
 		{[]string{"plan", "-f", "-", "--request-timeout", "2m"}, 2 * time.Minute, 1},
 		{[]string{"apply", "-f", "-", "--yes", "--request-timeout", "2m"}, 2 * time.Minute, 2},
 		{[]string{"drop", "--table", "db.public.t", "--yes", "--request-timeout", "2m"}, 2 * time.Minute, 2},
@@ -528,6 +590,9 @@ func TestCatalogRequestTimeout(t *testing.T) {
 					body := `{"before":{"databases":[]},"after":{"databases":[{"name":"db"}]},"destructive":false}`
 					if r.Method == http.MethodGet {
 						body = `{"databases":[]}`
+					}
+					if strings.HasSuffix(r.URL.Path, "/stats") {
+						body = `{"num_rows":0,"compressed_bytes":0,"uncompressed_bytes":0}`
 					}
 					return &http.Response{StatusCode: 200, Header: http.Header{"Etag": []string{`"1"`}}, Body: io.NopCloser(strings.NewReader(body)), Request: r}, nil
 				}),
