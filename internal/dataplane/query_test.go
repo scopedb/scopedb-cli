@@ -24,6 +24,7 @@ import (
 
 	scopedb "github.com/scopedb/goscopedb"
 	"github.com/scopedb/scopedb-cli/internal/auth"
+	"github.com/scopedb/scopedb-cli/internal/version"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -66,4 +67,28 @@ func TestExecuteCancelsSubmittedStatementOnInterrupt(t *testing.T) {
 	require.Equal(t, scopedb.StatementStatusCancelled, interrupted.CancelResult.Status)
 	require.NoError(t, interrupted.CancelErr)
 	require.True(t, cancelCalled.Load(), "server-side cancel endpoint was not called")
+}
+
+func TestExecuteReportsTheCLIClientIdentity(t *testing.T) {
+	const statementID = "01989a4e-4ee2-7e63-87a5-65ac3b5161dc"
+	var header string
+	server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+		header = request.Header.Get("X-ScopeDB-Client")
+		writer.Header().Set("Content-Type", "application/json")
+		switch request.Method + " " + request.URL.Path {
+		case http.MethodPost + " /v1/statements":
+			_, _ = writer.Write([]byte(`{"statement_id":"` + statementID + `","status":"running","created_at":"2026-09-09T00:00:00Z","progress":{}}`))
+		case http.MethodGet + " /v1/statements/" + statementID:
+			_, _ = writer.Write([]byte(`{"statement_id":"` + statementID + `","status":"finished","created_at":"2026-09-09T00:00:00Z","progress":{},"result_set":{"metadata":{"fields":[],"num_rows":0},"format":"json","rows":[]}}`))
+		default:
+			assert.Failf(t, "unexpected request", "%s %s", request.Method, request.URL.Path)
+			writer.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	t.Cleanup(server.Close)
+
+	service := QueryService{HTTPClient: server.Client()}
+	_, err := service.Execute(t.Context(), auth.Access{Endpoint: server.URL, APIKey: "secret"}, "SELECT 1 AS ready")
+	require.NoError(t, err)
+	assert.Equal(t, "scopedb-cli/"+version.Current().Version, header)
 }

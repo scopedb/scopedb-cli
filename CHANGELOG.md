@@ -6,6 +6,7 @@ All significant changes to this project will be documented in this file.
 
 ### Improvements
 
+* Data-plane requests now send `X-ScopeDB-Client: scopedb-cli/<version>` so ScopeDB gateways can attribute CLI traffic to the CLI release instead of the bundled Go SDK.
 * Running `scope auth login` while already logged in now prompts to re-authenticate on interactive terminals (revoking the replaced session once the new login is saved) and otherwise keeps and reports the active login with exit code 0, instead of failing with `already logged in`.
 
 ## v0.3.0 (2026-11-08)

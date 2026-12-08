@@ -23,6 +23,7 @@ import (
 
 	scopedb "github.com/scopedb/goscopedb"
 	"github.com/scopedb/scopedb-cli/internal/auth"
+	"github.com/scopedb/scopedb-cli/internal/version"
 )
 
 // InterruptedError records a client interruption or timeout and the server's
@@ -77,7 +78,7 @@ func (s *QueryService) Execute(ctx context.Context, access auth.Access, statemen
 	client, err := scopedb.NewClient(scopedb.Config{
 		Endpoint:   access.Endpoint,
 		APIKey:     access.APIKey,
-		HTTPClient: s.HTTPClient,
+		HTTPClient: reportClientIdentity(s.HTTPClient),
 	})
 	if err != nil {
 		return nil, err
@@ -105,4 +106,30 @@ func (s *QueryService) Execute(ctx context.Context, access auth.Access, statemen
 		CancelResult: cancelResult,
 		CancelErr:    cancelErr,
 	}
+}
+
+// reportClientIdentity labels data-plane requests with the CLI name and version so
+// ScopeDB gateways can attribute them to the CLI release instead of the bundled SDK.
+func reportClientIdentity(base *http.Client) *http.Client {
+	transport := base.Transport
+	if transport == nil {
+		transport = http.DefaultTransport
+	}
+	cloned := *base
+	cloned.Transport = clientIdentityTransport{
+		base:  transport,
+		value: "scopedb-cli/" + version.Current().Version,
+	}
+	return &cloned
+}
+
+type clientIdentityTransport struct {
+	base  http.RoundTripper
+	value string
+}
+
+func (t clientIdentityTransport) RoundTrip(request *http.Request) (*http.Response, error) {
+	labelled := request.Clone(request.Context())
+	labelled.Header.Set("X-ScopeDB-Client", t.value)
+	return t.base.RoundTrip(labelled)
 }
