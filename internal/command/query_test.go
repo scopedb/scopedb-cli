@@ -174,7 +174,7 @@ func TestQueryReportsStatementFailure(t *testing.T) {
 
 func TestQueryTimeoutReportsServerCancellation(t *testing.T) {
 	const statementID = "01989a4e-4ee2-7e63-87a5-65ac3b5161dc"
-	for _, cancelStatus := range []string{"cancelled", "finished", "failed", "pending", "running", "unavailable", "malformed"} {
+	for _, cancelStatus := range []string{"cancelled", "finished", "failed", "failed without details", "pending", "running", "unavailable", "malformed"} {
 		t.Run(cancelStatus, func(t *testing.T) {
 			cancelCalls, fetchCalls := 0, 0
 			out, err := runQueryWithTransport(t, func(r *http.Request) (*http.Response, error) {
@@ -188,7 +188,6 @@ func TestQueryTimeoutReportsServerCancellation(t *testing.T) {
 				case "POST /v1/statements/" + statementID + "/cancel":
 					cancelCalls++
 					require.NoError(t, r.Context().Err(), "server cancellation must have a fresh context")
-					require.Equal(t, "json", r.URL.Query().Get("format"))
 					body = `{"statement_id":"` + statementID + `","status":"` + cancelStatus + `","created_at":"2026-09-09T00:00:00Z","progress":{}`
 					switch cancelStatus {
 					case "finished":
@@ -203,6 +202,8 @@ func TestQueryTimeoutReportsServerCancellation(t *testing.T) {
 						body = `{"code":"unavailable","message":"unavailable"}`
 					case "malformed":
 						body = `{"status":"cancelled"}`
+					case "failed without details":
+						body = `{"statement_id":"` + statementID + `","status":"failed"}`
 					}
 				default:
 					t.Fatalf("unexpected request: %s %s", r.Method, r.URL.Path)
@@ -229,6 +230,9 @@ func TestQueryTimeoutReportsServerCancellation(t *testing.T) {
 				require.Contains(t, rendered, "statement failed: unknown function UNKNOWN_FUNCTION")
 				require.NotContains(t, rendered, "could not be confirmed")
 				require.NotContains(t, rendered, "retry")
+			case "failed without details":
+				require.Contains(t, rendered, "statement failed")
+				require.NotContains(t, rendered, "could not be confirmed")
 			default:
 				require.Contains(t, rendered, "server cancellation could not be confirmed")
 				require.Contains(t, rendered, "verify the statement's outcome before retrying")

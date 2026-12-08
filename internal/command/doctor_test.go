@@ -168,7 +168,11 @@ func TestDoctorTimeoutAndCancellation(t *testing.T) {
 					return nil, r.Context().Err()
 				}),
 			})
-			root.SetArgs([]string{"doctor", "--format", "json", "--timeout", "20ms"})
+			timeout := "20ms"
+			if interrupt {
+				timeout = "0"
+			}
+			root.SetArgs([]string{"doctor", "--format", "json", "--timeout", timeout})
 			err := NormalizeError(root.ExecuteContext(ctx))
 			if interrupt {
 				require.Equal(t, clierror.ExitInterrupted, clierror.ExitCode(err))

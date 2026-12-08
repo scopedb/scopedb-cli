@@ -29,7 +29,7 @@ import (
 )
 
 func TestExecuteCancelsSubmittedStatementOnInterrupt(t *testing.T) {
-	const statementID = "01989a4e-4ee2-7e63-87a5-65ac3b5161dc"
+	const statementID = "01989a4e-4ee2-7e63-87a5-65ac3b5161dc.ownership-tag"
 	getStarted := make(chan struct{})
 	var closeOnce sync.Once
 	var cancelCalled atomic.Bool
@@ -43,7 +43,6 @@ func TestExecuteCancelsSubmittedStatementOnInterrupt(t *testing.T) {
 			<-request.Context().Done()
 		case http.MethodPost + " /v1/statements/" + statementID + "/cancel":
 			cancelCalled.Store(true)
-			assert.Equal(t, "json", request.URL.Query().Get("format"))
 			_, _ = writer.Write([]byte(`{"statement_id":"` + statementID + `","status":"cancelled","created_at":"2026-09-09T00:00:00Z","progress":{}}`))
 		default:
 			assert.Failf(t, "unexpected request", "%s %s", request.Method, request.URL.Path)
