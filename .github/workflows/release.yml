@@ -75,9 +75,11 @@ jobs:
           if not (stable or prerelease):
               raise SystemExit(f"Expected a release tag vX.Y.Z or vX.Y.Z-prerelease, got {tag!r}")
 
+          notes_path = Path(os.environ["RUNNER_TEMP"]) / "release-notes.md"
+
           if prerelease:
               notes = f"See [CHANGELOG.md](https://github.com/scopedb/scopedb-cli/blob/{tag}/CHANGELOG.md) for details.\n"
-              Path("release-notes.md").write_text(notes, encoding="utf-8")
+              notes_path.write_text(notes, encoding="utf-8")
               raise SystemExit(0)
 
           lines = Path("CHANGELOG.md").read_text(encoding="utf-8").splitlines()
@@ -96,7 +98,7 @@ jobs:
           if not notes:
               raise SystemExit(f"Empty changelog entry for {tag}")
 
-          Path("release-notes.md").write_text(notes + "\n", encoding="utf-8")
+          notes_path.write_text(notes + "\n", encoding="utf-8")
           PY
       - uses: goreleaser/goreleaser-action@v7
         with:
@@ -120,4 +122,4 @@ jobs:
           else
             prerelease=true
           fi
-          gh release edit "${GITHUB_REF_NAME}" --draft=false --prerelease="${prerelease}" --latest="${latest}" --notes-file release-notes.md
+          gh release edit "${GITHUB_REF_NAME}" --draft=false --prerelease="${prerelease}" --latest="${latest}" --notes-file "${RUNNER_TEMP}/release-notes.md"
