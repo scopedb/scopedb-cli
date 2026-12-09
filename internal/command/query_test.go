@@ -185,7 +185,6 @@ func TestQueryTimeoutReportsServerCancellation(t *testing.T) {
 				case "GET /v1/statements/" + statementID:
 					fetchCalls++
 					if cancelCalls > 0 {
-						// Refresh after a slim cancel result fetches the terminal snapshot.
 						refreshBody := `{"statement_id":"` + statementID + `","status":"failed","created_at":"2026-09-09T00:00:00Z","progress":{}`
 						if cancelStatus == "failed" {
 							refreshBody += `,"error":{"code":"statement_failed","message":"unknown function UNKNOWN_FUNCTION"}`
@@ -196,15 +195,6 @@ func TestQueryTimeoutReportsServerCancellation(t *testing.T) {
 				case "POST /v1/statements/" + statementID + "/cancel":
 					cancelCalls++
 					require.NoError(t, r.Context().Err(), "server cancellation must have a fresh context")
-					body = `{"statement_id":"` + statementID + `","status":"` + cancelStatus + `","created_at":"2026-09-09T00:00:00Z","progress":{}`
-					switch cancelStatus {
-					case "finished":
-						body += `,"result_set":{"metadata":{"fields":[{"name":"ready","data_type":"int"}],"num_rows":1},"format":"json","rows":[["1"]]}`
-					case "failed":
-						// Slim cancel responses carry only the terminal status;
-						// failure details come from the follow-up Refresh.
-					}
-					body += `}`
 					switch cancelStatus {
 					case "unavailable":
 						status = http.StatusServiceUnavailable
@@ -213,6 +203,8 @@ func TestQueryTimeoutReportsServerCancellation(t *testing.T) {
 						body = `{"status":"cancelled"}`
 					case "failed without details":
 						body = `{"statement_id":"` + statementID + `","status":"failed"}`
+					default:
+						body = `{"statement_id":"` + statementID + `","status":"` + cancelStatus + `"}`
 					}
 				default:
 					t.Fatalf("unexpected request: %s %s", r.Method, r.URL.Path)
@@ -224,7 +216,7 @@ func TestQueryTimeoutReportsServerCancellation(t *testing.T) {
 			require.Equal(t, 1, cancelCalls)
 			expectedFetches := 1
 			if cancelStatus == "failed" || cancelStatus == "failed without details" {
-				expectedFetches = 2 // Poll plus the refresh that fetches failure details after the slim cancel result.
+				expectedFetches = 2
 			}
 			require.Equal(t, expectedFetches, fetchCalls)
 			require.Empty(t, out)
