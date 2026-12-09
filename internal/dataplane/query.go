@@ -110,6 +110,9 @@ func (s *QueryService) Execute(ctx context.Context, access auth.Access, statemen
 		CancelErr:    cancelErr,
 	}
 	if cancelResult != nil && cancelResult.Status == scopedb.StatementStatusFailed {
+		// The slim cancel result carries no failure details, so refresh the
+		// terminal snapshot to surface the server's failure message.
+		_, _ = handle.Refresh(cancelCtx)
 		if snapshot := handle.Snapshot(); snapshot != nil && snapshot.Error != nil {
 			interrupted.FailureMessage = snapshot.Error.Message
 		}
