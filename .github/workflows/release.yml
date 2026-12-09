@@ -20,21 +20,86 @@ on:
       - 'v*'
 
 permissions:
-  contents: write
+  contents: read
+
+concurrency:
+  group: release-cli
+  cancel-in-progress: false
 
 jobs:
+  verify:
+    name: Validate release (Ubuntu)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Setup mise
+        uses: jdx/mise-action@v4
+      - name: Setup Go cache
+        uses: ./.github/actions/setup-go-cache
+      - name: Check, build, and test the tagged commit
+        run: |
+          mise run check
+          mise run build
+          mise run test:race
+
   release:
-    name: Build draft release
+    name: Build and publish release
+    needs: verify
     runs-on: ubuntu-24.04
     timeout-minutes: 20
+    permissions:
+      contents: write
     steps:
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0
+          persist-credentials: false
       - uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
           cache-dependency-path: go.sum
+      - name: Verify the release tag and extract release notes
+        run: |
+          git merge-base --is-ancestor HEAD origin/main
+          python3 - <<'PY'
+          import os
+          from pathlib import Path
+          import re
+
+          tag = os.environ["GITHUB_REF_NAME"]
+          stable = re.fullmatch(r"v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)", tag)
+          prerelease = re.fullmatch(r"v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)-[0-9A-Za-z.-]+", tag)
+          if not (stable or prerelease):
+              raise SystemExit(f"Expected a release tag vX.Y.Z or vX.Y.Z-prerelease, got {tag!r}")
+
+          notes_path = Path(os.environ["RUNNER_TEMP"]) / "release-notes.md"
+
+          if prerelease:
+              notes = f"See [CHANGELOG.md](https://github.com/scopedb/scopedb-cli/blob/{tag}/CHANGELOG.md) for details.\n"
+              notes_path.write_text(notes, encoding="utf-8")
+              raise SystemExit(0)
+
+          lines = Path("CHANGELOG.md").read_text(encoding="utf-8").splitlines()
+          heading_re = re.compile(rf"^## {re.escape(tag)} \(\d{{4}}-\d{{2}}-\d{{2}}\)$")
+          start = next((i for i, line in enumerate(lines) if heading_re.match(line)), None)
+          if start is None:
+              raise SystemExit(f"Missing dated changelog entry for {tag}")
+
+          section = []
+          for line in lines[start + 1:]:
+              if line.startswith("## "):
+                  break
+              section.append(line)
+
+          notes = "\n".join(section).strip()
+          if not notes:
+              raise SystemExit(f"Empty changelog entry for {tag}")
+
+          notes_path.write_text(notes + "\n", encoding="utf-8")
+          PY
       - uses: goreleaser/goreleaser-action@v7
         with:
           distribution: goreleaser
@@ -42,3 +107,19 @@ jobs:
           args: release --clean
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          git fetch --tags --force origin
+          prerelease=false
+          latest=false
+          if echo "${GITHUB_REF_NAME}" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+$'; then
+            highest="$(git tag --list 'v*' --format='%(refname:short)' | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -n 1)"
+            if [ "${highest}" = "${GITHUB_REF_NAME}" ]; then
+              latest=true
+            fi
+          else
+            prerelease=true
+          fi
+          gh release edit "${GITHUB_REF_NAME}" --draft=false --prerelease="${prerelease}" --latest="${latest}" --notes-file "${RUNNER_TEMP}/release-notes.md"
