@@ -81,7 +81,8 @@ type Manager struct {
 	Credentials CredentialStore
 	LockFile    string
 	// OIDC, when set, is the CI environment's sign-in offer. It authenticates
-	// data commands that have no stored login; it never replaces one.
+	// data commands that have no usable stored login; a valid login still takes
+	// precedence, but an expired one does not block the exchange.
 	OIDC  *oidc.SignIn
 	Now   func() time.Time
 	Sleep func(time.Duration)
@@ -282,6 +283,15 @@ func (m *Manager) readAccount(ctx context.Context, state credential.State) (Acco
 	return Account{User: user, Workspaces: workspaces, SelectedWorkspaceID: state.WorkspaceID}, nil
 }
 
+// isDeadLogin reports whether err proves the stored login can never work again: the control
+// plane rejected its grant (ErrLoginExpired, and refresh has already deleted the record), or
+// the record disappeared between reads (ErrNotLoggedIn, e.g. a concurrent process deleted it
+// after expiring the same grant). Other failures — store errors after the login was selected,
+// transient refresh errors — are not dead logins and must surface instead of falling back.
+func isDeadLogin(err error) bool {
+	return errors.Is(err, ErrLoginExpired) || errors.Is(err, ErrNotLoggedIn)
+}
+
 func isControlUnauthorized(err error) bool {
 	var controlErr *controlplane.Error
 	return errors.As(err, &controlErr) && controlErr.Status == http.StatusUnauthorized
@@ -369,8 +379,10 @@ func (m *Manager) deleteIgnoringMissing() error {
 }
 
 func (m *Manager) ResolveDataAccess(ctx context.Context) (Access, error) {
-	// Read the login before Account so that only this read can say "no usable login". Once a login has been
-	// selected, a refresh or save failure must surface instead of letting the OIDC exchange take over.
+	// Read the login before Account so that only this read can say "no usable login". Once a usable login has
+	// been selected, a refresh or save failure must surface instead of letting the OIDC exchange take over. A
+	// login the control plane has definitively expired is not usable, though: refresh deletes its record, so
+	// the OIDC exchange may stand in within the same run instead of failing until the next one.
 	// Account loads it again; one extra credential-store read is the price of that separation.
 	if _, loadErr := m.load(); loadErr != nil {
 		// load reports a KeyringError only when the keyring service cannot be read, which leaves no stored
@@ -383,6 +395,9 @@ func (m *Manager) ResolveDataAccess(ctx context.Context) (Access, error) {
 	}
 	account, state, err := m.Account(ctx)
 	if err != nil {
+		if isDeadLogin(err) {
+			return m.exchangeAccessFromOIDC(ctx, err)
+		}
 		return Access{}, err
 	}
 	if err := RequireWorkspace(account); err != nil {
@@ -413,6 +428,9 @@ func (m *Manager) ResolveDataAccess(ctx context.Context) (Access, error) {
 	if isControlUnauthorized(err) {
 		state, err = m.refresh(ctx, state)
 		if err != nil {
+			if isDeadLogin(err) {
+				return m.exchangeAccessFromOIDC(ctx, err)
+			}
 			return Access{}, err
 		}
 		exchanged, err = m.Control.ExchangeToken(ctx, state.AccessToken, workspaceID)
