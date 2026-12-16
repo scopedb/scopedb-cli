@@ -4,6 +4,8 @@ All significant changes to this project will be documented in this file.
 
 ## Unreleased
 
+## v0.4.0 (2026-12-16)
+
 ### Breaking changes
 
 * `scope catalog plan` exits with code 2 for destructive changes after writing the plan to stdout and the diff to stderr. Pass `--allow-destructive` to keep a successful exit status for these previews.
@@ -15,10 +17,12 @@ All significant changes to this project will be documented in this file.
 ### Bug fixes
 
 * `scope query`, `scope catalog`, and `scope doctor` now fall back to the `SCOPEDB_OIDC_TOKEN` exchange in the same run when the stored login has expired, instead of failing and only succeeding on a retry.
+* `scope auth login` now delivers the loopback authorization callback only once, so a repeated browser redirect cannot wedge or fail an otherwise successful login.
 
 ### Improvements
 
 * Running `scope auth login` while already logged in now prompts to re-authenticate on interactive terminals (revoking the replaced session once the new login is saved) and otherwise keeps and reports the active login with exit code 0, instead of failing with `already logged in`.
+* Upgrade the data-plane client to `goscopedb` v0.11.0, so `scope query` handles chunked statement result delivery, opaque server-assigned statement IDs, and slim cancellation responses (fetching failure details when an interrupted statement had already failed).
 
 ## v0.3.0 (2026-11-08)
 
