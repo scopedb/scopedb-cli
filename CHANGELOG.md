@@ -16,6 +16,7 @@ All significant changes to this project will be documented in this file.
 
 ### Bug fixes
 
+* `scope query`, `scope catalog`, and `scope doctor` now fall back to the `SCOPEDB_OIDC_TOKEN` exchange in the same run when the stored login has expired, instead of failing and only succeeding on a retry.
 * `scope auth login` now delivers the loopback authorization callback only once, so a repeated browser redirect cannot wedge or fail an otherwise successful login.
 
 ### Improvements
