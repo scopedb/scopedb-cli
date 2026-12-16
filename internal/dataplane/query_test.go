@@ -66,3 +66,46 @@ func TestExecuteCancelsSubmittedStatementOnInterrupt(t *testing.T) {
 	require.NoError(t, interrupted.CancelErr)
 	require.True(t, cancelCalled.Load(), "server-side cancel endpoint was not called")
 }
+
+func TestExecuteRefreshFailureAfterFailedCancelIsReported(t *testing.T) {
+	const statementID = "01989a4e-4ee2-7e63-87a5-65ac3b5161dc.ownership-tag"
+	getStarted := make(chan struct{})
+	var closeOnce sync.Once
+	var cancelCalled atomic.Bool
+	server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+		writer.Header().Set("Content-Type", "application/json")
+		switch request.Method + " " + request.URL.Path {
+		case http.MethodPost + " /v1/statements":
+			_, _ = writer.Write([]byte(`{"statement_id":"` + statementID + `","status":"running","created_at":"2026-09-09T00:00:00Z","progress":{}}`))
+		case http.MethodGet + " /v1/statements/" + statementID:
+			if cancelCalled.Load() {
+				writer.WriteHeader(http.StatusServiceUnavailable)
+				_, _ = writer.Write([]byte(`{"error":{"code":"service_unavailable","message":"down"}}`))
+				return
+			}
+			closeOnce.Do(func() { close(getStarted) })
+			<-request.Context().Done()
+		case http.MethodPost + " /v1/statements/" + statementID + "/cancel":
+			cancelCalled.Store(true)
+			_, _ = writer.Write([]byte(`{"statement_id":"` + statementID + `","status":"failed"}`))
+		default:
+			assert.Failf(t, "unexpected request", "%s %s", request.Method, request.URL.Path)
+			writer.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	t.Cleanup(server.Close)
+
+	ctx, cancel := context.WithCancel(t.Context())
+	go func() {
+		<-getStarted
+		cancel()
+	}()
+	service := QueryService{HTTPClient: server.Client()}
+	_, err := service.Execute(ctx, auth.Access{Endpoint: server.URL, APIKey: "secret"}, "SELECT 1 AS ready")
+	var interrupted *InterruptedError
+	require.ErrorAs(t, err, &interrupted)
+	require.Equal(t, scopedb.StatementStatusFailed, interrupted.CancelResult.Status)
+	require.Empty(t, interrupted.FailureMessage)
+	require.Error(t, interrupted.RefreshErr)
+	require.Contains(t, interrupted.Error(), "statement failed (could not fetch failure details:")
+}

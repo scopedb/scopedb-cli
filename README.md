@@ -53,7 +53,7 @@ scope auth login
 scope auth status
 scope doctor
 scope query 'SELECT 1 AS ready'
-scope query 'FROM system.tables LIMIT 10'
+scope catalog list tables
 ```
 
 `scope auth login` opens your browser to approve sign-in in the ScopeDB Console and stores credentials in the OS keyring, falling back to a local file when unavailable (`SCOPEDB_HOME` overrides the config directory). Over SSH, in containers, or when approving from another device, run `scope auth login --use-device-code` (add `--no-browser` to print the link without launching a browser). See [headless Linux setup](docs/connect.md#use-headless-linux) for servers without a keyring.
@@ -68,7 +68,7 @@ Queries can be provided inline, from a file with `--file` or `-f`, or through st
 
 ```sh
 scope query -f report.scopeql --format json
-scope query 'FROM system.tables LIMIT 10' --format csv > tables.csv
+scope query 'FROM events LIMIT 10' --format csv > events.csv
 ```
 
 The shell controls file replacement and permissions. Redirecting with `>` can truncate an existing file before the query runs; write to a temporary file and move it after success if you need to preserve the previous result on failure.

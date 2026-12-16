@@ -59,7 +59,7 @@ func TestCatalogPlanAndApply(t *testing.T) {
 			require.Equal(t, `"7"`, r.Header.Get("If-Match"))
 			if stale {
 				status = http.StatusPreconditionFailed
-				body = `{"code":"catalog_version_mismatch","message":"catalog changed"}`
+				body = `{"error":{"code":"catalog_version_mismatch","message":"catalog changed"}}`
 			}
 		}
 		return &http.Response{StatusCode: status, Header: http.Header{"Etag": []string{`"7"`}}, Body: io.NopCloser(strings.NewReader(body)), Request: r}, nil

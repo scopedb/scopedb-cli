@@ -184,26 +184,27 @@ func TestQueryTimeoutReportsServerCancellation(t *testing.T) {
 				case "POST /v1/statements":
 				case "GET /v1/statements/" + statementID:
 					fetchCalls++
+					if cancelCalls > 0 {
+						refreshBody := `{"statement_id":"` + statementID + `","status":"failed","created_at":"2026-09-09T00:00:00Z","progress":{}`
+						if cancelStatus == "failed" {
+							refreshBody += `,"error":{"code":"statement_failed","message":"unknown function UNKNOWN_FUNCTION"}`
+						}
+						return &http.Response{StatusCode: http.StatusOK, Header: http.Header{"Content-Type": []string{"application/json"}}, Body: io.NopCloser(strings.NewReader(refreshBody + `}`)), Request: r}, nil
+					}
 					return nil, context.DeadlineExceeded
 				case "POST /v1/statements/" + statementID + "/cancel":
 					cancelCalls++
 					require.NoError(t, r.Context().Err(), "server cancellation must have a fresh context")
-					body = `{"statement_id":"` + statementID + `","status":"` + cancelStatus + `","created_at":"2026-09-09T00:00:00Z","progress":{}`
-					switch cancelStatus {
-					case "finished":
-						body += `,"result_set":{"metadata":{"fields":[{"name":"ready","data_type":"int"}],"num_rows":1},"format":"json","rows":[["1"]]}`
-					case "failed":
-						body += `,"error":{"code":"statement_failed","message":"unknown function UNKNOWN_FUNCTION"}`
-					}
-					body += `}`
 					switch cancelStatus {
 					case "unavailable":
 						status = http.StatusServiceUnavailable
-						body = `{"code":"unavailable","message":"unavailable"}`
+						body = `{"error":{"code":"service_unavailable","message":"unavailable"}}`
 					case "malformed":
 						body = `{"status":"cancelled"}`
 					case "failed without details":
 						body = `{"statement_id":"` + statementID + `","status":"failed"}`
+					default:
+						body = `{"statement_id":"` + statementID + `","status":"` + cancelStatus + `"}`
 					}
 				default:
 					t.Fatalf("unexpected request: %s %s", r.Method, r.URL.Path)
@@ -213,7 +214,11 @@ func TestQueryTimeoutReportsServerCancellation(t *testing.T) {
 			require.Equal(t, clierror.ExitTemporary, clierror.ExitCode(err))
 			require.ErrorIs(t, err, context.DeadlineExceeded)
 			require.Equal(t, 1, cancelCalls)
-			require.Equal(t, 1, fetchCalls, "cancellation already returns the complete outcome")
+			expectedFetches := 1
+			if cancelStatus == "failed" || cancelStatus == "failed without details" {
+				expectedFetches = 2
+			}
+			require.Equal(t, expectedFetches, fetchCalls)
 			require.Empty(t, out)
 			rendered := clierror.Render(err)
 			require.Contains(t, rendered, statementID)
