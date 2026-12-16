@@ -102,7 +102,15 @@ func (a *app) newDoctorCommand() *cobra.Command {
 				accountCtx, accountCancel := timeoutContext(cmd.Context(), timeout)
 				account, _, accountErr := runtime.auth.Account(accountCtx)
 				accountCancel()
-				if accountErr != nil {
+				if accountErr != nil && runtime.auth.OIDC != nil &&
+					(errors.Is(accountErr, auth.ErrLoginExpired) || errors.Is(accountErr, auth.ErrNotLoggedIn)) {
+					details := "not logged in; using the CI OIDC exchange (workspace " + runtime.auth.OIDC.WorkspaceID + ")"
+					if errors.Is(accountErr, auth.ErrLoginExpired) {
+						details = "stored login expired; using the CI OIDC exchange (workspace " + runtime.auth.OIDC.WorkspaceID + ")"
+					}
+					report.Checks = append(report.Checks, doctorCheck{Name: "authentication", Status: "warn", Details: details})
+					a.checkDoctorDataPlane(cmd.Context(), runtime, timeout, &report)
+				} else if accountErr != nil {
 					report.OK = false
 					report.Checks = append(report.Checks, doctorCheck{Name: "authentication", Status: "fail", Details: clierror.Compact(NormalizeError(accountErr))})
 				} else {

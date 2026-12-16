@@ -179,3 +179,51 @@ func TestDoctorWithOIDCExchange(t *testing.T) {
 	require.Contains(t, out, "OIDC exchange")
 	require.Equal(t, 1, fake.OIDCExchanges)
 }
+
+func expiredLoginOIDCFixture(t *testing.T) (*fakeControlPlane, *credential.PlaintextStore) {
+	t.Helper()
+	fake, store := setupDataPlaneLogin(t, "https://data.example.com")
+	// The expired login selected a different workspace than the OIDC offer, so these
+	// tests also cover falling back across workspaces once the login is dead.
+	saveExpiredLogin(t, store, fake.URL, "ws-expired")
+	fake.TokenStatus = http.StatusBadRequest
+	fake.TokenError = "invalid_grant"
+	fake.OIDCExchange = oidcExchangeFixture()
+	return fake, store
+}
+
+func TestQueryFallsBackToOIDCWhenStoredLoginExpired(t *testing.T) {
+	fake, _ := expiredLoginOIDCFixture(t)
+
+	var apiKeys []string
+	out, _, err := runCommandWith(t, Dependencies{
+		Getenv: oidcEnvironment(),
+		HTTPClient: fake.dataClient(func(r *http.Request) (*http.Response, error) {
+			apiKeys = append(apiKeys, r.Header.Get("Authorization"))
+			return finishedQueryResponse(r), nil
+		}),
+	}, "--control-url", fake.URL, "query", "--format", "json", "SELECT 1 AS ready")
+	require.NoError(t, err, "an expired stored login must not block the OIDC exchange until the next run")
+	require.JSONEq(t, `[{"ready":1}]`, out)
+	require.Equal(t, 1, fake.OIDCExchanges)
+	require.Equal(t, []string{"Bearer oidc-key"}, apiKeys)
+}
+
+func TestDoctorFallsBackToOIDCWhenStoredLoginExpired(t *testing.T) {
+	fake, _ := expiredLoginOIDCFixture(t)
+
+	var apiKeys []string
+	out, _, err := runCommandWith(t, Dependencies{
+		Getenv: oidcEnvironment(),
+		HTTPClient: fake.dataClient(func(r *http.Request) (*http.Response, error) {
+			apiKeys = append(apiKeys, r.Header.Get("Authorization"))
+			return finishedQueryResponse(r), nil
+		}),
+	}, "--control-url", fake.URL, "doctor", "--format", "json")
+	require.NoError(t, err)
+	require.Contains(t, out, `"ok": true`)
+	require.Contains(t, out, `"details": "stored login expired; using the CI OIDC exchange (workspace ws-1)"`)
+	require.Contains(t, out, `"details": "https://data.example.com"`)
+	require.Equal(t, 1, fake.OIDCExchanges)
+	require.Equal(t, []string{"Bearer oidc-key"}, apiKeys)
+}

@@ -12,6 +12,10 @@ All significant changes to this project will be documented in this file.
 
 * Add `scope catalog stats --table DB.SCHEMA.TABLE` to show a table's row count and compressed and uncompressed sizes, with exact byte counts in JSON.
 
+### Bug fixes
+
+* `scope query`, `scope catalog`, and `scope doctor` now fall back to the `SCOPEDB_OIDC_TOKEN` exchange in the same run when the stored login has expired, instead of failing and only succeeding on a retry.
+
 ### Improvements
 
 * Running `scope auth login` while already logged in now prompts to re-authenticate on interactive terminals (revoking the replaced session once the new login is saved) and otherwise keeps and reports the active login with exit code 0, instead of failing with `already logged in`.

@@ -16,9 +16,11 @@ package auth
 
 import (
 	"errors"
+	"net/http"
 	"testing"
 	"time"
 
+	"github.com/scopedb/scopedb-cli/internal/controlplane"
 	"github.com/scopedb/scopedb-cli/internal/credential"
 	"github.com/stretchr/testify/require"
 )
@@ -73,4 +75,72 @@ func TestResolveDataAccessPropagatesKeyringReadFailureDuringRefresh(t *testing.T
 	require.ErrorAs(t, err, &keyringErr, "a keyring failure after the login was read must surface instead of falling back to OIDC")
 	require.Empty(t, control.oidcExchangeArg, "the OIDC exchange must not run after a stored login was selected")
 	require.Empty(t, access.WorkspaceID, "no access may be returned for another workspace")
+}
+
+func TestResolveDataAccessFallsBackToOIDCWhenLoginExpired(t *testing.T) {
+	now := time.Date(2026, 9, 9, 0, 0, 0, 0, time.UTC)
+	store := &memoryStore{present: true, state: loginState(now, now.Add(30*time.Second))}
+	oauth := &fakeOAuth{rejectAll: true}
+	control := &fakeControl{}
+	manager := newManager(t, store, control, oauth, now)
+	manager.OIDC = oidcEnv("ws-2", "ci.jwt.token")
+
+	access, err := manager.ResolveDataAccess(t.Context())
+	require.NoError(t, err, "an expired stored login must not block the OIDC exchange until the next run")
+	require.Equal(t, "oidc-key", access.APIKey)
+	require.Equal(t, "ws-2", access.WorkspaceID)
+	require.Equal(t, []string{"ci.jwt.token", "ws-2"}, control.oidcExchangeArg)
+	require.Equal(t, 1, oauth.refreshCalls())
+	require.False(t, store.stored(), "refresh deletes the expired login record")
+}
+
+func TestResolveDataAccessKeepsLoginExpiredWithoutOIDC(t *testing.T) {
+	now := time.Date(2026, 9, 9, 0, 0, 0, 0, time.UTC)
+	store := &memoryStore{present: true, state: loginState(now, now.Add(30*time.Second))}
+	manager := newManager(t, store, &fakeControl{}, &fakeOAuth{rejectAll: true}, now)
+
+	_, err := manager.ResolveDataAccess(t.Context())
+	require.ErrorIs(t, err, ErrLoginExpired)
+}
+
+func TestResolveDataAccessFallsBackToOIDCWhenLoginVanishes(t *testing.T) {
+	now := time.Date(2026, 9, 9, 0, 0, 0, 0, time.UTC)
+	// The first read finds the login; a concurrent process then deletes it (e.g. after
+	// expiring the same grant), so Account reads ErrNotFound -> ErrNotLoggedIn.
+	store := &failingReloadStore{state: loginState(now, now.Add(time.Hour)), err: credential.ErrNotFound}
+	control := &fakeControl{}
+	manager := newManager(t, store, control, &fakeOAuth{}, now)
+	manager.OIDC = oidcEnv("ws-2", "ci.jwt.token")
+
+	access, err := manager.ResolveDataAccess(t.Context())
+	require.NoError(t, err)
+	require.Equal(t, "oidc-key", access.APIKey)
+	require.Equal(t, "ws-2", access.WorkspaceID)
+	require.Equal(t, []string{"ci.jwt.token", "ws-2"}, control.oidcExchangeArg)
+}
+
+func TestResolveDataAccessFallsBackAfterExchangeRefreshExpiresLogin(t *testing.T) {
+	now := time.Date(2026, 9, 9, 0, 0, 0, 0, time.UTC)
+	store := &memoryStore{present: true, state: loginState(now, now.Add(time.Hour))}
+	control := &fakeControl{
+		user:       controlplane.User{Status: "active"},
+		workspaces: []controlplane.Workspace{{ID: "ws-1"}},
+		details: controlplane.WorkspaceDetails{
+			Connection:   controlplane.Connection{APIBaseURL: "https://data.example.com"},
+			Provisioning: controlplane.Provisioning{Status: "ready"},
+		},
+		exchangeToken: func(string, string) (controlplane.TokenExchangeResponse, error) {
+			return controlplane.TokenExchangeResponse{}, &controlplane.Error{Status: http.StatusUnauthorized}
+		},
+	}
+	oauth := &fakeOAuth{rejectAll: true}
+	manager := newManager(t, store, control, oauth, now)
+	manager.OIDC = oidcEnv("ws-2", "ci.jwt.token")
+
+	access, err := manager.ResolveDataAccess(t.Context())
+	require.NoError(t, err, "a grant rejected during the post-exchange refresh must not block the OIDC exchange")
+	require.Equal(t, "oidc-key", access.APIKey)
+	require.Equal(t, "ws-2", access.WorkspaceID)
+	require.Equal(t, 1, control.exchangeCalls)
+	require.Equal(t, []string{"ci.jwt.token", "ws-2"}, control.oidcExchangeArg)
 }
