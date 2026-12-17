@@ -50,13 +50,15 @@ scope api-key create my-app --expires-in 720h
 
 Keys created without `--expires-in` or `--expires-at` get a default expiration. Pass `--expires-in` with a duration such as `720h`, or `--expires-at` with an RFC3339 timestamp, to choose the expiration. The command reports the expiration on stderr; create a replacement key and update your application before the old key expires.
 
-Pass `--permissions` with a JSON array to restrict what the key can do; omit it for full workspace access. The array must contain at least one rule — an empty array is rejected because it would create an unrestricted key, which the omitted flag already expresses. Each rule names a `resource` (`table`, `statement`, or `catalog`) and its `access` (`read`, `write`, or both); table rules also scope the rule to `database`, `schema`, and a list of `tables` patterns where `*` matches any sequence. Permissions are fixed at creation and cannot change later, so decide them before creating the key. For example, a key that can only read matching tables and run statements:
+Pass `--permissions` with a JSON access policy (`{"rules": [...]}`) to restrict what the key can do; omit it for full workspace access. Each rule has an `effect` (`allow` or `deny`), one or more `actions` (`data:read`, `data:write`, `data:delete`, `catalog:read`, `catalog:write`, or `catalog:delete`), and one or more `resources` (`catalog`, `database` with `name`, `schema` with `database` and `name`, or `table` with `database`, `schema`, and `name`). An empty `rules` array (`{"rules":[]}`) denies every action, while a bare `[]` is rejected and should be expressed by omitting the flag. The CLI forwards the policy verbatim and leaves rule validation to the server. Permissions are fixed at creation and cannot change later, so decide them before creating the key. For example, a restricted key that can only read matching tables and catalog metadata:
 
 ```sh
-scope api-key create ingest --permissions '[
-  {"resource":"table","database":"scopedb","schema":"public","tables":["events","logs_*"],"access":["read"]},
-  {"resource":"statement","access":["read","write"]}
-]'
+scope api-key create ingest --permissions '{
+  "rules": [
+    {"effect":"allow","actions":["data:read","catalog:read"],"resources":[{"type":"table","database":"scopedb","schema":"public","name":"events"}]},
+    {"effect":"deny","actions":["data:delete","catalog:delete"],"resources":[{"type":"catalog"}]}
+  ]
+}'
 ```
 
 The key is shown only once on stdout. Store it in your application's secret manager. The command requires a CLI login; an existing API key cannot manage keys through the CLI. The workspace owner sees every key in the workspace, while a member sees and manages only keys they created. `scope api-key list` shows each key's creator to help distinguish keys with the same name. Use separate keys for development, staging, and production.
