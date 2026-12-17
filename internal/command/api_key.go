@@ -140,15 +140,17 @@ func (a *app) newAPIKeyCreateCommand() *cobra.Command {
 			}
 			var permissions json.RawMessage
 			if cmd.Flags().Changed("permissions") {
-				var rules []any
-				if err := json.Unmarshal([]byte(permissionsValue), &rules); err != nil {
-					return usageError("--permissions must be valid JSON")
+				var policy map[string]json.RawMessage
+				if err := json.Unmarshal([]byte(permissionsValue), &policy); err != nil {
+					return usageError("--permissions must be a JSON object with a rules array")
 				}
-				if rules == nil {
-					return usageError("--permissions must be a JSON array of permission rules")
+				rawRules, ok := policy["rules"]
+				if !ok {
+					return usageError("--permissions must be a JSON object with a rules array")
 				}
-				if len(rules) == 0 {
-					return usageError("--permissions must contain at least one rule; omit the flag for an unrestricted key")
+				var rules []json.RawMessage
+				if err := json.Unmarshal(rawRules, &rules); err != nil || rules == nil {
+					return usageError("--permissions must be a JSON object with a rules array")
 				}
 				permissions = json.RawMessage(permissionsValue)
 			}
@@ -187,7 +189,7 @@ func (a *app) newAPIKeyCreateCommand() *cobra.Command {
 	command.Flags().StringArrayVar(&tags, "tag", nil, "tag to attach; may be repeated")
 	command.Flags().DurationVar(&expiresIn, "expires-in", 0, "relative expiration such as 720h or 12h")
 	command.Flags().StringVar(&expiresAtValue, "expires-at", "", "absolute RFC3339 expiration")
-	command.Flags().StringVar(&permissionsValue, "permissions", "", "permission rules as a JSON array; omit for an unrestricted key")
+	command.Flags().StringVar(&permissionsValue, "permissions", "", "access policy as a JSON object; omit for an unrestricted key")
 	command.Flags().StringVar(&format, "format", "value", "output format: value or json")
 	return command
 }

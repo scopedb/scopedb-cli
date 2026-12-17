@@ -150,7 +150,7 @@ func TestAPIKeyCreateSendsPermissions(t *testing.T) {
 	fake.Workspaces = []controlplane.Workspace{workspaceFixture("ws-1", "Shared")}
 	saveStoredLogin(t, store, fake.URL, "ws-1")
 
-	permissions := `[{"resource":"table","database":"scopedb","schema":"public","tables":["events"],"access":["read"]},{"resource":"statement","access":["read","write"]}]`
+	permissions := `{"rules":[{"effect":"allow","actions":["data:read","catalog:read"],"resources":[{"type":"table","database":"scopedb","schema":"public","name":"events"}]},{"effect":"deny","actions":["data:delete"],"resources":[{"type":"catalog"}]}]}`
 	_, _, err := runCommand(t, "--control-url", fake.URL, "api-key", "create", "ingest", "--permissions", permissions)
 	require.NoError(t, err)
 	require.Len(t, fake.APIKeyRequestBodies, 1)
@@ -164,16 +164,26 @@ func TestAPIKeyCreateSendsPermissions(t *testing.T) {
 	require.Len(t, fake.APIKeyRequestBodies, 2)
 	require.NotContains(t, string(fake.APIKeyRequestBodies[1]), "permissions")
 
+	denyAll := `{"rules":[]}`
+	_, _, err = runCommand(t, "--control-url", fake.URL, "api-key", "create", "deny-all", "--permissions", denyAll)
+	require.NoError(t, err)
+	require.Len(t, fake.APIKeyRequestBodies, 3)
+	var denyWire map[string]any
+	require.NoError(t, json.Unmarshal(fake.APIKeyRequestBodies[2], &denyWire))
+	require.JSONEq(t, denyAll, string(mustMarshalJSON(t, denyWire["permissions"])))
+
 	for _, tc := range []struct {
 		name    string
 		value   string
 		message string
 	}{
-		{name: "not json", value: "not-json", message: "valid JSON"},
-		{name: "json object", value: `{"resource":"table"}`, message: "valid JSON"},
-		{name: "json null", value: `null`, message: "array of permission rules"},
-		{name: "empty array", value: `[]`, message: "at least one rule"},
-		{name: "whitespace", value: " ", message: "valid JSON"},
+		{name: "not json", value: "not-json", message: "JSON object with a rules array"},
+		{name: "legacy array", value: `[{"resource":"table"}]`, message: "JSON object with a rules array"},
+		{name: "json null", value: `null`, message: "JSON object with a rules array"},
+		{name: "missing rules", value: `{}`, message: "JSON object with a rules array"},
+		{name: "null rules", value: `{"rules":null}`, message: "JSON object with a rules array"},
+		{name: "non-array rules", value: `{"rules":{}}`, message: "JSON object with a rules array"},
+		{name: "whitespace", value: " ", message: "JSON object with a rules array"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			_, _, err := runCommand(t, "--control-url", fake.URL, "api-key", "create", "ingest", "--permissions", tc.value)
@@ -183,7 +193,7 @@ func TestAPIKeyCreateSendsPermissions(t *testing.T) {
 			require.Contains(t, clierror.Render(err), tc.message)
 		})
 	}
-	require.Len(t, fake.APIKeyRequestBodies, 2)
+	require.Len(t, fake.APIKeyRequestBodies, 3)
 }
 
 func TestAPIKeyRevokeResolvesIDOrUniqueName(t *testing.T) {
