@@ -15,8 +15,10 @@
 package command
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
+	"io"
 	"strings"
 	"time"
 
@@ -38,6 +40,7 @@ func (a *app) newAPIKeyCommand() *cobra.Command {
 	}
 	command.AddCommand(
 		a.newAPIKeyListCommand(),
+		a.newAPIKeyGetCommand(),
 		a.newAPIKeyCreateCommand(),
 		a.newAPIKeyRevokeCommand(),
 	)
@@ -50,6 +53,7 @@ func (a *app) newAPIKeyListCommand() *cobra.Command {
 	command := &cobra.Command{
 		Use:   "list",
 		Short: "List API keys in the current workspace",
+		Long:  "List API keys in the current workspace.\n\nThe default table includes a PERMISSIONS summary: unrestricted, deny all, a rule count such as 1 rule or 2 rules, or invalid for values that cannot be parsed. Run 'scope api-key get <id>' to inspect full permissions.",
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			if err := validateStructuredFormat(format); err != nil {
@@ -74,17 +78,15 @@ func (a *app) newAPIKeyListCommand() *cobra.Command {
 			if format == structuredFormatJSON {
 				items := make([]apiKeyListItem, 0, len(keys))
 				for _, key := range keys {
-					items = append(items, apiKeyListItem{
-						ID: key.ID, Name: key.Name, Tags: key.Tags, Status: key.Status,
-						CreatedBy: key.CreatedBy, CreatedAt: key.CreatedAt,
-						RevokedAt: key.RevokedAt, ExpiresAt: key.ExpiresAt,
-						Permissions: key.Permissions,
-					})
+					items = append(items, apiKeyListItemFor(key))
 				}
 				return writeJSON(a.out, items)
 			}
-			t := output.NewTable("NAME", "ID", "STATUS", "TAGS", "CREATED BY", "CREATED", "EXPIRES")
+			t := output.NewTable("NAME", "ID", "STATUS", "TAGS", "CREATED BY", "CREATED", "EXPIRES", "PERMISSIONS")
+			inspectPermissions := false
 			for _, key := range keys {
+				summary, inspect := apiKeyPermissionsSummary(key.Permissions)
+				inspectPermissions = inspectPermissions || inspect
 				t.AppendRow(table.Row{
 					key.Name,
 					key.ID,
@@ -93,9 +95,17 @@ func (a *app) newAPIKeyListCommand() *cobra.Command {
 					key.CreatedBy,
 					key.CreatedAt.UTC().Format(time.RFC3339),
 					optionalTime(key.ExpiresAt),
+					summary,
 				})
 			}
-			return output.WriteTable(a.out, t)
+			if err := output.WriteTable(a.out, t); err != nil {
+				return err
+			}
+			if inspectPermissions && a.isErrorTerminal() {
+				_, err := fmt.Fprintln(a.errOut, "Run 'scope api-key get <id>' to inspect full permissions, or use '--format json'.")
+				return err
+			}
+			return nil
 		},
 	}
 	command.Flags().StringVar(&format, "format", structuredFormatTable, "output format: table or json")
@@ -114,6 +124,125 @@ type apiKeyListItem struct {
 	RevokedAt   *time.Time      `json:"revoked_at,omitempty"`
 	ExpiresAt   *time.Time      `json:"expires_at,omitempty"`
 	Permissions json.RawMessage `json:"permissions,omitempty"`
+}
+
+func apiKeyListItemFor(key controlplane.APIKey) apiKeyListItem {
+	return apiKeyListItem{
+		ID: key.ID, Name: key.Name, Tags: key.Tags, Status: key.Status,
+		CreatedBy: key.CreatedBy, CreatedAt: key.CreatedAt,
+		RevokedAt: key.RevokedAt, ExpiresAt: key.ExpiresAt,
+		Permissions: key.Permissions,
+	}
+}
+
+func apiKeyPermissionsSummary(raw json.RawMessage) (string, bool) {
+	if len(raw) == 0 {
+		return "unrestricted", false
+	}
+	var policy map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &policy); err != nil {
+		return "invalid", true
+	}
+	rawRules, ok := policy["rules"]
+	if !ok {
+		return "invalid", true
+	}
+	var rules []json.RawMessage
+	if err := json.Unmarshal(rawRules, &rules); err != nil || rules == nil {
+		return "invalid", true
+	}
+	switch len(rules) {
+	case 0:
+		return "deny all", true
+	case 1:
+		return "1 rule", true
+	default:
+		return fmt.Sprintf("%d rules", len(rules)), true
+	}
+}
+
+func (a *app) newAPIKeyGetCommand() *cobra.Command {
+	var format string
+	command := &cobra.Command{
+		Use:   "get <id-or-name>",
+		Short: "Show an API key and its permissions",
+		Long:  "Show an API key's metadata and full permissions by ID or unique name.\n\nThe default table prints the key metadata and its full permissions JSON, or unrestricted when no policy is set. Use '--format json' for the same single object printed by 'scope api-key list --format json'.",
+		Args:  exactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			if err := validateStructuredFormat(format); err != nil {
+				return err
+			}
+			value := strings.TrimSpace(args[0])
+			if value == "" {
+				return usageError("API key ID or name must not be empty")
+			}
+			runtime, err := a.runtime(cmd)
+			if err != nil {
+				return err
+			}
+			state, err := runtime.auth.LoadWorkspaceAccess(cmd.Context())
+			if err != nil {
+				return err
+			}
+			keys, err := runtime.control.ListAPIKeys(cmd.Context(), state.AccessToken, state.WorkspaceID)
+			if err != nil {
+				return err
+			}
+			key, err := resolveAPIKey(keys, value)
+			if err != nil {
+				return err
+			}
+			if format == structuredFormatJSON {
+				return writeJSON(a.out, apiKeyListItemFor(key))
+			}
+			t := output.NewTable("FIELD", "VALUE")
+			for _, row := range [][2]string{
+				{"Name", key.Name},
+				{"ID", key.ID},
+				{"Status", key.Status},
+				{"Tags", joinTags(key.Tags)},
+				{"Created by", key.CreatedBy},
+				{"Created", key.CreatedAt.UTC().Format(time.RFC3339)},
+				{"Expires", optionalTime(key.ExpiresAt)},
+			} {
+				t.AppendRow(table.Row{row[0], row[1]})
+			}
+			if key.RevokedAt != nil {
+				t.AppendRow(table.Row{"Revoked", optionalTime(key.RevokedAt)})
+			}
+			if err := output.WriteTable(a.out, t); err != nil {
+				return err
+			}
+			if _, err := fmt.Fprintln(a.out); err != nil {
+				return err
+			}
+			if _, err := fmt.Fprintln(a.out, "Permissions:"); err != nil {
+				return err
+			}
+			return writeAPIKeyPermissions(a.out, key.Permissions)
+		},
+	}
+	command.Flags().StringVar(&format, "format", structuredFormatTable, "output format: table or json")
+	return command
+}
+
+func writeAPIKeyPermissions(out io.Writer, raw json.RawMessage) error {
+	if len(raw) == 0 {
+		_, err := fmt.Fprintln(out, "    unrestricted")
+		return err
+	}
+	trimmed := bytes.TrimSpace(raw)
+	var indented bytes.Buffer
+	if err := json.Indent(&indented, trimmed, "    ", "  "); err == nil {
+		_, err := fmt.Fprintf(out, "    %s\n", indented.String())
+		return err
+	}
+	for _, line := range strings.Split(string(trimmed), "\n") {
+		if _, err := fmt.Fprintln(out, "    "+line); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 const defaultAPIKeyLifetime = 30 * 24 * time.Hour

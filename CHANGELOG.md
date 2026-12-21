@@ -7,6 +7,8 @@ All significant changes to this project will be documented in this file.
 ### New features
 
 * `scope api-key create` accepts `--permissions` with a JSON access policy (`{"rules": [...]}`) to create a restricted key, matching the console's restricted-key flow. Rules are fixed at creation; omit the flag for an unrestricted key. JSON output from `scope api-key create` and `scope api-key list` includes `permissions` for restricted keys and omits it for unrestricted keys.
+* `scope api-key list` adds a `PERMISSIONS` summary column to the default table (`unrestricted`, `deny all`, a rule count such as `1 rule` or `2 rules`, or `invalid`) and prints a one-line stderr hint on interactive terminals when any listed key is restricted or invalid; `--format json` output is unchanged.
+* Add `scope api-key get <id-or-name>` to show one key's metadata and full permissions JSON, or `unrestricted` when no policy is set. `--format json` returns the same single key object as `scope api-key list --format json` and never prints a key secret.
 
 ## v0.4.0 (2026-12-16)
 

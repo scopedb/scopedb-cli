@@ -51,7 +51,7 @@ func TestServiceURLOverridesAreHidden(t *testing.T) {
 }
 
 func TestCommandsReportTableWriteFailures(t *testing.T) {
-	for _, args := range []string{"workspace list", "workspace get", "api-key list", "auth status", "doctor"} {
+	for _, args := range []string{"workspace list", "workspace get", "api-key list", "api-key get key-1", "auth status", "doctor"} {
 		t.Run(args, func(t *testing.T) {
 			fake, store := setupCLITest(t)
 			fake.Workspaces = []controlplane.Workspace{workspaceFixture("ws-1", "Alpha")}
