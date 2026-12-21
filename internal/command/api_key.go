@@ -139,16 +139,8 @@ func apiKeyPermissionsSummary(raw json.RawMessage) (string, bool) {
 	if len(raw) == 0 {
 		return "unrestricted", false
 	}
-	var policy map[string]json.RawMessage
-	if err := json.Unmarshal(raw, &policy); err != nil {
-		return "invalid", true
-	}
-	rawRules, ok := policy["rules"]
+	rules, ok := parseAccessPolicyRules(raw)
 	if !ok {
-		return "invalid", true
-	}
-	var rules []json.RawMessage
-	if err := json.Unmarshal(rawRules, &rules); err != nil || rules == nil {
 		return "invalid", true
 	}
 	switch len(rules) {
@@ -159,6 +151,22 @@ func apiKeyPermissionsSummary(raw json.RawMessage) (string, bool) {
 	default:
 		return fmt.Sprintf("%d rules", len(rules)), true
 	}
+}
+
+func parseAccessPolicyRules(raw []byte) ([]json.RawMessage, bool) {
+	var policy map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &policy); err != nil {
+		return nil, false
+	}
+	rawRules, ok := policy["rules"]
+	if !ok {
+		return nil, false
+	}
+	var rules []json.RawMessage
+	if err := json.Unmarshal(rawRules, &rules); err != nil || rules == nil {
+		return nil, false
+	}
+	return rules, true
 }
 
 func (a *app) newAPIKeyGetCommand() *cobra.Command {
@@ -231,18 +239,12 @@ func writeAPIKeyPermissions(out io.Writer, raw json.RawMessage) error {
 		_, err := fmt.Fprintln(out, "    unrestricted")
 		return err
 	}
-	trimmed := bytes.TrimSpace(raw)
 	var indented bytes.Buffer
-	if err := json.Indent(&indented, trimmed, "    ", "  "); err == nil {
-		_, err := fmt.Fprintf(out, "    %s\n", indented.String())
+	if err := json.Indent(&indented, bytes.TrimSpace(raw), "    ", "  "); err != nil {
 		return err
 	}
-	for _, line := range strings.Split(string(trimmed), "\n") {
-		if _, err := fmt.Fprintln(out, "    "+line); err != nil {
-			return err
-		}
-	}
-	return nil
+	_, err := fmt.Fprintf(out, "    %s\n", indented.String())
+	return err
 }
 
 const defaultAPIKeyLifetime = 30 * 24 * time.Hour
@@ -271,18 +273,8 @@ func (a *app) newAPIKeyCreateCommand() *cobra.Command {
 			}
 			var permissions json.RawMessage
 			if cmd.Flags().Changed("permissions") {
-				invalid := usageError(`--permissions must be a JSON object with a "rules" array`)
-				var policy map[string]json.RawMessage
-				if err := json.Unmarshal([]byte(permissionsValue), &policy); err != nil {
-					return invalid
-				}
-				rawRules, ok := policy["rules"]
-				if !ok {
-					return invalid
-				}
-				var rules []json.RawMessage
-				if err := json.Unmarshal(rawRules, &rules); err != nil || rules == nil {
-					return invalid
+				if _, ok := parseAccessPolicyRules([]byte(permissionsValue)); !ok {
+					return usageError(`--permissions must be a JSON object with a "rules" array`)
 				}
 				permissions = json.RawMessage(permissionsValue)
 			}

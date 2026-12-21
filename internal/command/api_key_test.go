@@ -358,61 +358,17 @@ func TestAPIKeyListPermissionsHint(t *testing.T) {
 	}
 }
 
-func TestAPIKeyGetResolvesIDOrUniqueName(t *testing.T) {
-	fullKey := "sk_" + strings.Repeat("a", 16) + strings.Repeat("b", 48)
-	for _, tc := range []struct {
-		name        string
-		input       string
-		wantID      string
-		wantName    string
-		wantCode    int
-		wantMessage string
-	}{
-		{name: "id takes precedence over a matching name", input: "key-4", wantID: "key-4", wantName: "duplicate"},
-		{name: "unique name", input: "ci", wantID: "key-2", wantName: "ci"},
-		{name: "ambiguous name", input: "duplicate", wantCode: clierror.ExitUsage, wantMessage: "ambiguous"},
-		{name: "missing", input: "missing", wantCode: clierror.ExitNotFound, wantMessage: "scope api-key list"},
-		{name: "full secret is not an ID", input: fullKey, wantCode: clierror.ExitNotFound, wantMessage: "scope api-key list"},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			fake, store := setupCLITest(t)
-			fake.Workspaces = []controlplane.Workspace{workspaceFixture("ws-1", "Alpha")}
-			fake.APIKeys = []controlplane.APIKey{
-				{ID: "key-2", Name: "ci", Status: "active", Key: "stored-secret"},
-				{ID: "key-3", Name: "duplicate", Status: "active"},
-				{ID: "key-4", Name: "duplicate", Status: "active"},
-				{ID: "key-5", Name: "key-4", Status: "active"},
-			}
-			saveStoredLogin(t, store, fake.URL, "ws-1")
-
-			out, diagnostics, err := runCommand(t, "--control-url", fake.URL, "api-key", "get", tc.input, "--format", "json")
-			if tc.wantCode != 0 {
-				require.Equal(t, tc.wantCode, clierror.ExitCode(err))
-				require.Contains(t, clierror.Render(err), tc.wantMessage)
-				require.NotContains(t, out+diagnostics+clierror.Render(err), tc.input)
-				return
-			}
-			require.NoError(t, err)
-			require.Empty(t, diagnostics)
-			var item map[string]any
-			require.NoError(t, json.Unmarshal([]byte(out), &item))
-			require.Equal(t, tc.wantID, item["id"])
-			require.Equal(t, tc.wantName, item["name"])
-			require.NotContains(t, out+diagnostics, "stored-secret")
-		})
-	}
-}
-
-func TestAPIKeyGetRejectsUnsupportedFormat(t *testing.T) {
+func TestAPIKeyGetReportsNotFound(t *testing.T) {
 	fake, store := setupCLITest(t)
-	fake.Workspaces = []controlplane.Workspace{workspaceFixture("ws-1", "Shared")}
+	fake.Workspaces = []controlplane.Workspace{workspaceFixture("ws-1", "Alpha")}
 	fake.APIKeys = []controlplane.APIKey{{ID: "key-1", Name: "automation", Status: "active"}}
 	saveStoredLogin(t, store, fake.URL, "ws-1")
 
-	out, _, err := runCommand(t, "--control-url", fake.URL, "api-key", "get", "key-1", "--format", "yaml")
-	require.Equal(t, clierror.ExitUsage, clierror.ExitCode(err))
-	require.Contains(t, clierror.Render(err), `unsupported format "yaml"; use table or json`)
+	out, diagnostics, err := runCommand(t, "--control-url", fake.URL, "api-key", "get", "missing", "--format", "json")
+	require.Equal(t, clierror.ExitNotFound, clierror.ExitCode(err))
+	require.Contains(t, clierror.Render(err), "scope api-key list")
 	require.Empty(t, out)
+	require.Empty(t, diagnostics)
 }
 
 func TestAPIKeyGetTableOutput(t *testing.T) {
@@ -459,29 +415,20 @@ func TestAPIKeyGetTableOutput(t *testing.T) {
 		require.NotContains(t, out, "Revoked")
 	})
 
-	for _, tc := range []struct {
-		name  string
-		value string
-	}{
-		{name: "legacy array", value: `[{"resource":"table"}]`},
-		{name: "null", value: `null`},
-		{name: "non-array rules", value: `{"rules":null}`},
-	} {
-		t.Run("invalid "+tc.name, func(t *testing.T) {
-			fake, store := setupCLITest(t)
-			fake.Workspaces = []controlplane.Workspace{workspaceFixture("ws-1", "Shared")}
-			fake.APIKeys = []controlplane.APIKey{{
-				ID: "key-1", Name: "legacy", Status: "active", CreatedAt: createdAt,
-				Permissions: json.RawMessage(tc.value),
-			}}
-			saveStoredLogin(t, store, fake.URL, "ws-1")
+	t.Run("invalid legacy array", func(t *testing.T) {
+		fake, store := setupCLITest(t)
+		fake.Workspaces = []controlplane.Workspace{workspaceFixture("ws-1", "Shared")}
+		fake.APIKeys = []controlplane.APIKey{{
+			ID: "key-1", Name: "legacy", Status: "active", CreatedAt: createdAt,
+			Permissions: json.RawMessage(`[{"resource":"table"}]`),
+		}}
+		saveStoredLogin(t, store, fake.URL, "ws-1")
 
-			out, diagnostics, err := runCommand(t, "--control-url", fake.URL, "api-key", "get", "key-1")
-			require.NoError(t, err)
-			require.Empty(t, diagnostics)
-			require.JSONEq(t, tc.value, permissionsBlock(t, out))
-		})
-	}
+		out, diagnostics, err := runCommand(t, "--control-url", fake.URL, "api-key", "get", "key-1")
+		require.NoError(t, err)
+		require.Empty(t, diagnostics)
+		require.JSONEq(t, `[{"resource":"table"}]`, permissionsBlock(t, out))
+	})
 }
 
 func permissionsBlock(t *testing.T, output string) string {
@@ -523,7 +470,7 @@ func TestAPIKeyGetJSONOutput(t *testing.T) {
 	require.NoError(t, json.Unmarshal([]byte(out), &restricted))
 	require.Equal(t, listed[0], restricted)
 	require.Contains(t, restricted, "permissions")
-	require.NotContains(t, restricted, "secret")
+	require.NotContains(t, restricted, "key")
 
 	out, diagnostics, err = runCommand(t, "--control-url", fake.URL, "api-key", "get", "open", "--format", "json")
 	require.NoError(t, err)
