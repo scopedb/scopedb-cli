@@ -15,6 +15,7 @@
 package command
 
 import (
+	"encoding/json"
 	"fmt"
 	"strings"
 	"time"
@@ -77,6 +78,7 @@ func (a *app) newAPIKeyListCommand() *cobra.Command {
 						ID: key.ID, Name: key.Name, Tags: key.Tags, Status: key.Status,
 						CreatedBy: key.CreatedBy, CreatedAt: key.CreatedAt,
 						RevokedAt: key.RevokedAt, ExpiresAt: key.ExpiresAt,
+						Permissions: key.Permissions,
 					})
 				}
 				return writeJSON(a.out, items)
@@ -103,14 +105,15 @@ func (a *app) newAPIKeyListCommand() *cobra.Command {
 
 // apiKeyListItem intentionally excludes the one-time secret returned by create.
 type apiKeyListItem struct {
-	ID        string     `json:"id"`
-	Name      string     `json:"name"`
-	Tags      []string   `json:"tags"`
-	Status    string     `json:"status"`
-	CreatedBy string     `json:"created_by"`
-	CreatedAt time.Time  `json:"created_at"`
-	RevokedAt *time.Time `json:"revoked_at,omitempty"`
-	ExpiresAt *time.Time `json:"expires_at,omitempty"`
+	ID          string          `json:"id"`
+	Name        string          `json:"name"`
+	Tags        []string        `json:"tags"`
+	Status      string          `json:"status"`
+	CreatedBy   string          `json:"created_by"`
+	CreatedAt   time.Time       `json:"created_at"`
+	RevokedAt   *time.Time      `json:"revoked_at,omitempty"`
+	ExpiresAt   *time.Time      `json:"expires_at,omitempty"`
+	Permissions json.RawMessage `json:"permissions,omitempty"`
 }
 
 const defaultAPIKeyLifetime = 30 * 24 * time.Hour
@@ -119,6 +122,7 @@ func (a *app) newAPIKeyCreateCommand() *cobra.Command {
 	var tags []string
 	var expiresIn time.Duration
 	var expiresAtValue string
+	var permissionsValue string
 	var format string
 	command := &cobra.Command{
 		Use:   "create <name>",
@@ -136,6 +140,23 @@ func (a *app) newAPIKeyCreateCommand() *cobra.Command {
 			if err != nil {
 				return err
 			}
+			var permissions json.RawMessage
+			if cmd.Flags().Changed("permissions") {
+				invalid := usageError(`--permissions must be a JSON object with a "rules" array`)
+				var policy map[string]json.RawMessage
+				if err := json.Unmarshal([]byte(permissionsValue), &policy); err != nil {
+					return invalid
+				}
+				rawRules, ok := policy["rules"]
+				if !ok {
+					return invalid
+				}
+				var rules []json.RawMessage
+				if err := json.Unmarshal(rawRules, &rules); err != nil || rules == nil {
+					return invalid
+				}
+				permissions = json.RawMessage(permissionsValue)
+			}
 			runtime, err := a.runtime(cmd)
 			if err != nil {
 				return err
@@ -145,9 +166,10 @@ func (a *app) newAPIKeyCreateCommand() *cobra.Command {
 				return err
 			}
 			created, err := runtime.control.CreateAPIKey(cmd.Context(), state.AccessToken, state.WorkspaceID, controlplane.CreateAPIKeyRequest{
-				Name:      name,
-				Tags:      tags,
-				ExpiresAt: expiresAt,
+				Name:        name,
+				Tags:        tags,
+				ExpiresAt:   expiresAt,
+				Permissions: permissions,
 			})
 			if err != nil {
 				return err
@@ -170,6 +192,7 @@ func (a *app) newAPIKeyCreateCommand() *cobra.Command {
 	command.Flags().StringArrayVar(&tags, "tag", nil, "tag to attach; may be repeated")
 	command.Flags().DurationVar(&expiresIn, "expires-in", 0, "relative expiration such as 720h or 12h")
 	command.Flags().StringVar(&expiresAtValue, "expires-at", "", "absolute RFC3339 expiration")
+	command.Flags().StringVar(&permissionsValue, "permissions", "", `access policy as JSON ({"rules":[...]}); omit for an unrestricted key`)
 	command.Flags().StringVar(&format, "format", "value", "output format: value or json")
 	return command
 }

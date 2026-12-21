@@ -15,6 +15,7 @@
 package command
 
 import (
+	"encoding/json"
 	"io"
 	"net/http"
 	"regexp"
@@ -142,6 +143,84 @@ func TestAPIKeyCreateSendsRequestedExpiration(t *testing.T) {
 			require.Equal(t, tc.expires, fake.APIKeyRequests[0].ExpiresAt)
 		})
 	}
+}
+
+func TestAPIKeyCreateSendsPermissions(t *testing.T) {
+	fake, store := setupCLITest(t)
+	fake.Workspaces = []controlplane.Workspace{workspaceFixture("ws-1", "Shared")}
+	saveStoredLogin(t, store, fake.URL, "ws-1")
+
+	permissions := `{"rules":[{"effect":"allow","actions":["data:read","catalog:read"],"resources":[{"type":"table","database":"scopedb","schema":"public","name":"events"}]},{"effect":"deny","actions":["data:delete"],"resources":[{"type":"catalog"}]}]}`
+	_, _, err := runCommand(t, "--control-url", fake.URL, "api-key", "create", "ingest", "--permissions", permissions)
+	require.NoError(t, err)
+	require.Len(t, fake.APIKeyRequestBodies, 1)
+	var wire map[string]json.RawMessage
+	require.NoError(t, json.Unmarshal(fake.APIKeyRequestBodies[0], &wire))
+	require.Equal(t, `"ingest"`, string(wire["name"]))
+	require.JSONEq(t, permissions, string(wire["permissions"]))
+
+	_, _, err = runCommand(t, "--control-url", fake.URL, "api-key", "create", "open")
+	require.NoError(t, err)
+	require.Len(t, fake.APIKeyRequestBodies, 2)
+	require.NotContains(t, string(fake.APIKeyRequestBodies[1]), "permissions")
+
+	denyAll := `{"rules":[]}`
+	_, _, err = runCommand(t, "--control-url", fake.URL, "api-key", "create", "deny-all", "--permissions", denyAll)
+	require.NoError(t, err)
+	require.Len(t, fake.APIKeyRequestBodies, 3)
+	var denyWire map[string]json.RawMessage
+	require.NoError(t, json.Unmarshal(fake.APIKeyRequestBodies[2], &denyWire))
+	require.JSONEq(t, denyAll, string(denyWire["permissions"]))
+
+	for _, tc := range []struct {
+		name  string
+		value string
+	}{
+		{name: "not json", value: "not-json"},
+		{name: "legacy array", value: `[{"resource":"table"}]`},
+		{name: "json null", value: `null`},
+		{name: "missing rules", value: `{}`},
+		{name: "null rules", value: `{"rules":null}`},
+		{name: "non-array rules", value: `{"rules":{}}`},
+		{name: "whitespace", value: " "},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			_, _, err := runCommand(t, "--control-url", fake.URL, "api-key", "create", "ingest", "--permissions", tc.value)
+			require.Error(t, err)
+			require.Equal(t, clierror.ExitUsage, clierror.ExitCode(err))
+			require.Contains(t, clierror.Render(err), `--permissions must be a JSON object with a "rules" array`)
+		})
+	}
+	require.Len(t, fake.APIKeyRequestBodies, 3)
+}
+
+func TestAPIKeyJSONOutputIncludesPermissions(t *testing.T) {
+	fake, store := setupCLITest(t)
+	fake.Workspaces = []controlplane.Workspace{workspaceFixture("ws-1", "Shared")}
+	saveStoredLogin(t, store, fake.URL, "ws-1")
+
+	permissions := `{"rules":[{"effect":"allow","actions":["data:read"],"resources":[{"type":"table","database":"scopedb","schema":"public","name":"events"}]}]}`
+	out, _, err := runCommand(t, "--control-url", fake.URL, "api-key", "create", "restricted", "--permissions", permissions, "--format", "json")
+	require.NoError(t, err)
+	var created map[string]json.RawMessage
+	require.NoError(t, json.Unmarshal([]byte(out), &created))
+	require.JSONEq(t, permissions, string(created["permissions"]))
+
+	out, _, err = runCommand(t, "--control-url", fake.URL, "api-key", "create", "open", "--format", "json")
+	require.NoError(t, err)
+	require.NotContains(t, out, `"permissions"`)
+
+	fake.APIKeys = []controlplane.APIKey{
+		{ID: "key-1", Name: "restricted", Status: "active", Permissions: json.RawMessage(permissions)},
+		{ID: "key-2", Name: "open", Status: "active"},
+	}
+	out, _, err = runCommand(t, "--control-url", fake.URL, "api-key", "list", "--format", "json")
+	require.NoError(t, err)
+	var listed []map[string]json.RawMessage
+	require.NoError(t, json.Unmarshal([]byte(out), &listed))
+	require.Len(t, listed, 2)
+	require.JSONEq(t, permissions, string(listed[0]["permissions"]))
+	require.NotContains(t, listed[1], "permissions")
 }
 
 func TestAPIKeyRevokeResolvesIDOrUniqueName(t *testing.T) {

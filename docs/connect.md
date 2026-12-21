@@ -50,6 +50,17 @@ scope api-key create my-app --expires-in 720h
 
 Keys created without `--expires-in` or `--expires-at` get a default expiration. Pass `--expires-in` with a duration such as `720h`, or `--expires-at` with an RFC3339 timestamp, to choose the expiration. The command reports the expiration on stderr; create a replacement key and update your application before the old key expires.
 
+Pass `--permissions` with a JSON access policy (`{"rules": [...]}`) to restrict what the key can do; omit it for full workspace access. Each rule has an `effect` (`allow` or `deny`), one or more `actions` (`data:read`, `data:write`, `data:delete`, `catalog:read`, `catalog:write`, or `catalog:delete`), and one or more `resources` (`catalog`, `database` with `name`, `schema` with `database` and `name`, or `table` with `database`, `schema`, and `name`). An empty `rules` array (`{"rules":[]}`) denies every action. The CLI forwards the policy verbatim and leaves rule validation to the server. Permissions are fixed at creation and cannot change later, so decide them before creating the key. For example, a restricted key that can read all tables in a database except one sensitive table, along with its catalog metadata:
+
+```sh
+scope api-key create reader --permissions '{
+  "rules": [
+    {"effect":"allow","actions":["data:read","catalog:read"],"resources":[{"type":"database","name":"scopedb"}]},
+    {"effect":"deny","actions":["data:read"],"resources":[{"type":"table","database":"scopedb","schema":"public","name":"secrets"}]}
+  ]
+}'
+```
+
 The key is shown only once on stdout. Store it in your application's secret manager. The command requires a CLI login; an existing API key cannot manage keys through the CLI. The workspace owner sees every key in the workspace, while a member sees and manages only keys they created. `scope api-key list` shows each key's creator to help distinguish keys with the same name. Use separate keys for development, staging, and production.
 
 Revoke a key with `scope api-key revoke <id>`, using the ID from `scope api-key list`. A unique name also works, but repeated names require an ID; if an ID also matches another key's name, the ID wins. The confirmation shows the selected name and ID, and declining it sends no deletion.

@@ -14,7 +14,10 @@
 
 package controlplane
 
-import "time"
+import (
+	"encoding/json"
+	"time"
+)
 
 type User struct {
 	ID           string `json:"id"`
@@ -91,19 +94,21 @@ type OIDCExchangeResponse struct {
 }
 
 type CreateAPIKeyRequest struct {
-	Name      string    `json:"name"`
-	Tags      []string  `json:"tags"`
-	ExpiresAt time.Time `json:"expires_at"`
+	Name        string          `json:"name"`
+	Tags        []string        `json:"tags"`
+	ExpiresAt   time.Time       `json:"expires_at"`
+	Permissions json.RawMessage `json:"permissions,omitempty"`
 }
 
 type APIKey struct {
-	ID        string     `json:"id"`
-	Name      string     `json:"name"`
-	Tags      []string   `json:"tags"`
-	Status    string     `json:"status"`
-	CreatedBy string     `json:"created_by"`
-	CreatedAt time.Time  `json:"created_at"`
-	RevokedAt *time.Time `json:"revoked_at,omitempty"`
-	ExpiresAt *time.Time `json:"expires_at,omitempty"`
-	Key       string     `json:"key,omitempty"`
+	ID          string          `json:"id"`
+	Name        string          `json:"name"`
+	Tags        []string        `json:"tags"`
+	Status      string          `json:"status"`
+	CreatedBy   string          `json:"created_by"`
+	CreatedAt   time.Time       `json:"created_at"`
+	RevokedAt   *time.Time      `json:"revoked_at,omitempty"`
+	ExpiresAt   *time.Time      `json:"expires_at,omitempty"`
+	Key         string          `json:"key,omitempty"`
+	Permissions json.RawMessage `json:"permissions,omitempty"`
 }
