@@ -173,24 +173,22 @@ func TestAPIKeyCreateSendsPermissions(t *testing.T) {
 	require.JSONEq(t, denyAll, string(mustMarshalJSON(t, denyWire["permissions"])))
 
 	for _, tc := range []struct {
-		name    string
-		value   string
-		message string
+		name  string
+		value string
 	}{
-		{name: "not json", value: "not-json", message: "JSON object with a rules array"},
-		{name: "legacy array", value: `[{"resource":"table"}]`, message: "JSON object with a rules array"},
-		{name: "json null", value: `null`, message: "JSON object with a rules array"},
-		{name: "missing rules", value: `{}`, message: "JSON object with a rules array"},
-		{name: "null rules", value: `{"rules":null}`, message: "JSON object with a rules array"},
-		{name: "non-array rules", value: `{"rules":{}}`, message: "JSON object with a rules array"},
-		{name: "whitespace", value: " ", message: "JSON object with a rules array"},
+		{name: "not json", value: "not-json"},
+		{name: "legacy array", value: `[{"resource":"table"}]`},
+		{name: "json null", value: `null`},
+		{name: "missing rules", value: `{}`},
+		{name: "null rules", value: `{"rules":null}`},
+		{name: "non-array rules", value: `{"rules":{}}`},
+		{name: "whitespace", value: " "},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			_, _, err := runCommand(t, "--control-url", fake.URL, "api-key", "create", "ingest", "--permissions", tc.value)
 			require.Error(t, err)
 			require.Equal(t, clierror.ExitUsage, clierror.ExitCode(err))
-			require.Contains(t, clierror.Render(err), "--permissions")
-			require.Contains(t, clierror.Render(err), tc.message)
+			require.Contains(t, clierror.Render(err), `--permissions must be a JSON object with a "rules" array`)
 		})
 	}
 	require.Len(t, fake.APIKeyRequestBodies, 3)
