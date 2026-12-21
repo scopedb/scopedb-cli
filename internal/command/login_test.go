@@ -1253,6 +1253,7 @@ func TestAPIKeyCommandsReportWorkspaceSetup(t *testing.T) {
 
 			for _, args := range [][]string{
 				{"api-key", "list"},
+				{"api-key", "get", "automation"},
 				{"api-key", "create", "automation"},
 				{"api-key", "revoke", "automation", "--yes"},
 			} {
