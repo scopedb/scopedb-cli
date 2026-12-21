@@ -154,10 +154,10 @@ func TestAPIKeyCreateSendsPermissions(t *testing.T) {
 	_, _, err := runCommand(t, "--control-url", fake.URL, "api-key", "create", "ingest", "--permissions", permissions)
 	require.NoError(t, err)
 	require.Len(t, fake.APIKeyRequestBodies, 1)
-	var wire map[string]any
+	var wire map[string]json.RawMessage
 	require.NoError(t, json.Unmarshal(fake.APIKeyRequestBodies[0], &wire))
-	require.Equal(t, "ingest", wire["name"])
-	require.JSONEq(t, permissions, string(mustMarshalJSON(t, wire["permissions"])))
+	require.Equal(t, `"ingest"`, string(wire["name"]))
+	require.JSONEq(t, permissions, string(wire["permissions"]))
 
 	_, _, err = runCommand(t, "--control-url", fake.URL, "api-key", "create", "open")
 	require.NoError(t, err)
@@ -168,9 +168,9 @@ func TestAPIKeyCreateSendsPermissions(t *testing.T) {
 	_, _, err = runCommand(t, "--control-url", fake.URL, "api-key", "create", "deny-all", "--permissions", denyAll)
 	require.NoError(t, err)
 	require.Len(t, fake.APIKeyRequestBodies, 3)
-	var denyWire map[string]any
+	var denyWire map[string]json.RawMessage
 	require.NoError(t, json.Unmarshal(fake.APIKeyRequestBodies[2], &denyWire))
-	require.JSONEq(t, denyAll, string(mustMarshalJSON(t, denyWire["permissions"])))
+	require.JSONEq(t, denyAll, string(denyWire["permissions"]))
 
 	for _, tc := range []struct {
 		name  string
@@ -192,6 +192,35 @@ func TestAPIKeyCreateSendsPermissions(t *testing.T) {
 		})
 	}
 	require.Len(t, fake.APIKeyRequestBodies, 3)
+}
+
+func TestAPIKeyJSONOutputIncludesPermissions(t *testing.T) {
+	fake, store := setupCLITest(t)
+	fake.Workspaces = []controlplane.Workspace{workspaceFixture("ws-1", "Shared")}
+	saveStoredLogin(t, store, fake.URL, "ws-1")
+
+	permissions := `{"rules":[{"effect":"allow","actions":["data:read"],"resources":[{"type":"table","database":"scopedb","schema":"public","name":"events"}]}]}`
+	out, _, err := runCommand(t, "--control-url", fake.URL, "api-key", "create", "restricted", "--permissions", permissions, "--format", "json")
+	require.NoError(t, err)
+	var created map[string]json.RawMessage
+	require.NoError(t, json.Unmarshal([]byte(out), &created))
+	require.JSONEq(t, permissions, string(created["permissions"]))
+
+	out, _, err = runCommand(t, "--control-url", fake.URL, "api-key", "create", "open", "--format", "json")
+	require.NoError(t, err)
+	require.NotContains(t, out, `"permissions"`)
+
+	fake.APIKeys = []controlplane.APIKey{
+		{ID: "key-1", Name: "restricted", Status: "active", Permissions: json.RawMessage(permissions)},
+		{ID: "key-2", Name: "open", Status: "active"},
+	}
+	out, _, err = runCommand(t, "--control-url", fake.URL, "api-key", "list", "--format", "json")
+	require.NoError(t, err)
+	var listed []map[string]json.RawMessage
+	require.NoError(t, json.Unmarshal([]byte(out), &listed))
+	require.Len(t, listed, 2)
+	require.JSONEq(t, permissions, string(listed[0]["permissions"]))
+	require.NotContains(t, listed[1], "permissions")
 }
 
 func TestAPIKeyRevokeResolvesIDOrUniqueName(t *testing.T) {
@@ -234,11 +263,4 @@ func TestAPIKeyRevokeResolvesIDOrUniqueName(t *testing.T) {
 			require.Contains(t, out, tc.wantID)
 		})
 	}
-}
-
-func mustMarshalJSON(t *testing.T, value any) []byte {
-	t.Helper()
-	encoded, err := json.Marshal(value)
-	require.NoError(t, err)
-	return encoded
 }

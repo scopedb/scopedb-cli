@@ -78,6 +78,7 @@ func (a *app) newAPIKeyListCommand() *cobra.Command {
 						ID: key.ID, Name: key.Name, Tags: key.Tags, Status: key.Status,
 						CreatedBy: key.CreatedBy, CreatedAt: key.CreatedAt,
 						RevokedAt: key.RevokedAt, ExpiresAt: key.ExpiresAt,
+						Permissions: key.Permissions,
 					})
 				}
 				return writeJSON(a.out, items)
@@ -104,14 +105,15 @@ func (a *app) newAPIKeyListCommand() *cobra.Command {
 
 // apiKeyListItem intentionally excludes the one-time secret returned by create.
 type apiKeyListItem struct {
-	ID        string     `json:"id"`
-	Name      string     `json:"name"`
-	Tags      []string   `json:"tags"`
-	Status    string     `json:"status"`
-	CreatedBy string     `json:"created_by"`
-	CreatedAt time.Time  `json:"created_at"`
-	RevokedAt *time.Time `json:"revoked_at,omitempty"`
-	ExpiresAt *time.Time `json:"expires_at,omitempty"`
+	ID          string          `json:"id"`
+	Name        string          `json:"name"`
+	Tags        []string        `json:"tags"`
+	Status      string          `json:"status"`
+	CreatedBy   string          `json:"created_by"`
+	CreatedAt   time.Time       `json:"created_at"`
+	RevokedAt   *time.Time      `json:"revoked_at,omitempty"`
+	ExpiresAt   *time.Time      `json:"expires_at,omitempty"`
+	Permissions json.RawMessage `json:"permissions,omitempty"`
 }
 
 const defaultAPIKeyLifetime = 30 * 24 * time.Hour

@@ -233,6 +233,7 @@ func (f *fakeControlPlane) serveAPIKeys(w http.ResponseWriter, r *http.Request) 
 		f.writeJSON(w, http.StatusCreated, controlplane.APIKey{
 			ID: "key-new", Name: request.Name, Tags: request.Tags, Status: "active",
 			CreatedAt: time.Now().UTC(), ExpiresAt: &expiresAt, Key: "secret-key",
+			Permissions: request.Permissions,
 		})
 	default:
 		f.t.Errorf("unexpected API key method: %s %s", r.Method, r.URL.Path)
