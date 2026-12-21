@@ -70,9 +70,9 @@ func optionalTime(value *time.Time) string {
 	return value.UTC().Format(time.RFC3339)
 }
 
-func joinTags(tags []string) string {
-	if len(tags) == 0 {
+func joinList(values []string) string {
+	if len(values) == 0 {
 		return "-"
 	}
-	return strings.Join(tags, ",")
+	return strings.Join(values, ",")
 }

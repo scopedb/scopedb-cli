@@ -85,13 +85,13 @@ func (a *app) newAPIKeyListCommand() *cobra.Command {
 			t := output.NewTable("NAME", "ID", "STATUS", "TAGS", "CREATED BY", "CREATED", "EXPIRES", "PERMISSIONS")
 			inspectPermissions := false
 			for _, key := range keys {
-				summary, inspect := apiKeyPermissionsSummary(key.Permissions)
+				summary, inspect := permissionsSummary(key.Permissions)
 				inspectPermissions = inspectPermissions || inspect
 				t.AppendRow(table.Row{
 					key.Name,
 					key.ID,
 					key.Status,
-					joinTags(key.Tags),
+					joinList(key.Tags),
 					key.CreatedBy,
 					key.CreatedAt.UTC().Format(time.RFC3339),
 					optionalTime(key.ExpiresAt),
@@ -135,7 +135,7 @@ func apiKeyListItemFor(key controlplane.APIKey) apiKeyListItem {
 	}
 }
 
-func apiKeyPermissionsSummary(raw json.RawMessage) (string, bool) {
+func permissionsSummary(raw json.RawMessage) (string, bool) {
 	if len(raw) == 0 {
 		return "unrestricted", false
 	}
@@ -208,7 +208,7 @@ func (a *app) newAPIKeyGetCommand() *cobra.Command {
 				{"Name", key.Name},
 				{"ID", key.ID},
 				{"Status", key.Status},
-				{"Tags", joinTags(key.Tags)},
+				{"Tags", joinList(key.Tags)},
 				{"Created by", key.CreatedBy},
 				{"Created", key.CreatedAt.UTC().Format(time.RFC3339)},
 				{"Expires", optionalTime(key.ExpiresAt)},
@@ -227,14 +227,14 @@ func (a *app) newAPIKeyGetCommand() *cobra.Command {
 			if _, err := fmt.Fprintln(a.out, "Permissions:"); err != nil {
 				return err
 			}
-			return writeAPIKeyPermissions(a.out, key.Permissions)
+			return writePermissions(a.out, key.Permissions)
 		},
 	}
 	command.Flags().StringVar(&format, "format", structuredFormatTable, "output format: table or json")
 	return command
 }
 
-func writeAPIKeyPermissions(out io.Writer, raw json.RawMessage) error {
+func writePermissions(out io.Writer, raw json.RawMessage) error {
 	if len(raw) == 0 {
 		_, err := fmt.Fprintln(out, "    unrestricted")
 		return err

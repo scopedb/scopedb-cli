@@ -15,6 +15,7 @@
 package controlplane
 
 import (
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -134,6 +135,45 @@ func TestClientRevokesAPIKeyByID(t *testing.T) {
 	client, err := NewClient(server.URL, "", server.Client())
 	require.NoError(t, err)
 	require.NoError(t, client.RevokeAPIKey(t.Context(), "session-secret", "ws-1", "sk_abc"))
+}
+
+func TestClientListsWorkloadIdentityManagementResources(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+		assert.Equal(t, http.MethodGet, request.Method)
+		assert.Equal(t, "Bearer session-secret", request.Header.Get("Authorization"))
+		writer.Header().Set("Content-Type", "application/json")
+		switch request.URL.EscapedPath() {
+		case "/api/workspaces/ws-1/workload-identities":
+			_, _ = writer.Write([]byte(`[{"id":"wli-1","workspace_id":"ws-1","name":"ci","issuer":"https://issuer.example.com","audience":"scopedb","subject":"repo:acme/app","required_claims":{"environment":"production"},"permissions":[{"resource":"table"}],"created_by":"owner@example.com","created_at":"2026-12-01T02:03:04Z","updated_at":"2026-12-02T03:04:05Z","last_exchanged_at":"2026-12-03T04:05:06Z"}]`))
+		case "/api/workspaces/ws-1/workload-identities/providers":
+			_, _ = writer.Write([]byte(`[{"name":"GitHub","issuer":"https://token.actions.githubusercontent.com","audience":"scopedb","audiences":["scopedb"],"custom":false},{"name":"Raft","issuer":"https://api.raft.build/oidc/team","audience":"scopedb","audiences":["scopedb","other"],"custom":true}]`))
+		default:
+			t.Errorf("unexpected request: %s %s", request.Method, request.URL.Path)
+			http.NotFound(writer, request)
+		}
+	}))
+	t.Cleanup(server.Close)
+
+	client, err := NewClient(server.URL, "scope/test", server.Client())
+	require.NoError(t, err)
+
+	policies, err := client.ListWorkloadIdentities(t.Context(), "session-secret", "ws-1")
+	require.NoError(t, err)
+	require.Equal(t, []WorkloadIdentityPolicy{{
+		ID: "wli-1", WorkspaceID: "ws-1", Name: "ci", Issuer: "https://issuer.example.com",
+		Audience: "scopedb", Subject: "repo:acme/app", RequiredClaims: map[string]string{"environment": "production"},
+		Permissions: json.RawMessage(`[{"resource":"table"}]`), CreatedBy: "owner@example.com",
+		CreatedAt:       time.Date(2026, 12, 1, 2, 3, 4, 0, time.UTC),
+		UpdatedAt:       time.Date(2026, 12, 2, 3, 4, 5, 0, time.UTC),
+		LastExchangedAt: func() *time.Time { value := time.Date(2026, 12, 3, 4, 5, 6, 0, time.UTC); return &value }(),
+	}}, policies)
+
+	providers, err := client.ListWorkloadIdentityProviders(t.Context(), "session-secret", "ws-1")
+	require.NoError(t, err)
+	require.Equal(t, []WorkloadIdentityProvider{
+		{Name: "GitHub", Issuer: "https://token.actions.githubusercontent.com", Audience: "scopedb", Audiences: []string{"scopedb"}, Custom: false},
+		{Name: "Raft", Issuer: "https://api.raft.build/oidc/team", Audience: "scopedb", Audiences: []string{"scopedb", "other"}, Custom: true},
+	}, providers)
 }
 
 func TestDiscoverOAuthValidatesMetadata(t *testing.T) {
