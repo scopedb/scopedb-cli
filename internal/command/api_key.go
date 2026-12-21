@@ -23,7 +23,6 @@ import (
 	"time"
 
 	"github.com/jedib0t/go-pretty/v6/table"
-	"github.com/scopedb/scopedb-cli/internal/clierror"
 	"github.com/scopedb/scopedb-cli/internal/controlplane"
 	"github.com/scopedb/scopedb-cli/internal/output"
 	"github.com/spf13/cobra"
@@ -413,28 +412,10 @@ func (a *app) newAPIKeyRevokeCommand() *cobra.Command {
 }
 
 func resolveAPIKey(keys []controlplane.APIKey, value string) (controlplane.APIKey, error) {
-	for _, key := range keys {
-		if key.ID == value {
-			return key, nil
-		}
-	}
-	var matches []controlplane.APIKey
-	for _, key := range keys {
-		if key.Name == value {
-			matches = append(matches, key)
-		}
-	}
-	switch len(matches) {
-	case 1:
-		return matches[0], nil
-	case 0:
-		return controlplane.APIKey{}, clierror.WithHint(
-			clierror.New(clierror.ExitNotFound, "API key was not found"),
-			"use an ID from 'scope api-key list'",
-		)
-	default:
-		return controlplane.APIKey{}, usageError("API key name is ambiguous; use its ID from 'scope api-key list'")
-	}
+	return resolveByIDOrUniqueName(keys, value,
+		func(key controlplane.APIKey) string { return key.ID },
+		func(key controlplane.APIKey) string { return key.Name },
+		"API key", "scope api-key list")
 }
 
 type apiKeyRevokeResult struct {

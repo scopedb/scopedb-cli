@@ -20,6 +20,8 @@ import (
 	"io"
 	"strings"
 	"time"
+
+	"github.com/scopedb/scopedb-cli/internal/clierror"
 )
 
 const (
@@ -54,6 +56,32 @@ func limitedResults[T any](values []T, limit int) []T {
 		return values[:limit]
 	}
 	return values
+}
+
+func resolveByIDOrUniqueName[T any](values []T, value string, id, name func(T) string, resource, listCommand string) (T, error) {
+	var zero T
+	for _, item := range values {
+		if id(item) == value {
+			return item, nil
+		}
+	}
+	var matches []T
+	for _, item := range values {
+		if name(item) == value {
+			matches = append(matches, item)
+		}
+	}
+	switch len(matches) {
+	case 1:
+		return matches[0], nil
+	case 0:
+		return zero, clierror.WithHint(
+			clierror.New(clierror.ExitNotFound, resource+" was not found"),
+			"use an ID from '"+listCommand+"'",
+		)
+	default:
+		return zero, usageError(resource + " name is ambiguous; use its ID from '" + listCommand + "'")
+	}
 }
 
 func writeJSON(writer io.Writer, value any) error {

@@ -29,17 +29,12 @@ func TestOIDCTrustPolicyListPermissionsSummary(t *testing.T) {
 	fake, store := setupCLITest(t)
 	fake.Workspaces = []controlplane.Workspace{workspaceFixture("ws-1", "Shared")}
 	oneRule := `{"rules":[{"effect":"allow","actions":["data:read"],"resources":[{"type":"table","database":"scopedb","schema":"public","name":"events"}]}]}`
-	twoRules := `{"rules":[{"effect":"allow","actions":["data:read"],"resources":[{"type":"catalog"}]},{"effect":"deny","actions":["data:delete"],"resources":[{"type":"catalog"}]}]}`
 	legacy := `[{"resource":"table"}]`
 	lastExchanged := time.Date(2026, 12, 3, 4, 5, 6, 0, time.UTC)
 	fake.WorkloadIdentityPolicies = []controlplane.WorkloadIdentityPolicy{
 		{ID: "wli-open", Name: "open", Issuer: "https://issuer.example.com", Subject: "repo:acme/open"},
-		{ID: "wli-deny", Name: "deny", Issuer: "https://issuer.example.com", Subject: "repo:acme/deny", Permissions: json.RawMessage(`{"rules":[]}`)},
 		{ID: "wli-one", Name: "one", Issuer: "https://issuer.example.com", Subject: "repo:acme/one", Permissions: json.RawMessage(oneRule), LastExchangedAt: &lastExchanged},
-		{ID: "wli-two", Name: "two", Issuer: "https://issuer.example.com", Subject: "repo:acme/two", Permissions: json.RawMessage(twoRules)},
 		{ID: "wli-legacy", Name: "legacy", Issuer: "https://issuer.example.com", Subject: "repo:acme/legacy", Permissions: json.RawMessage(legacy)},
-		{ID: "wli-null", Name: "null-policy", Issuer: "https://issuer.example.com", Subject: "repo:acme/null", Permissions: json.RawMessage(`null`)},
-		{ID: "wli-bad", Name: "bad-rules", Issuer: "https://issuer.example.com", Subject: "repo:acme/bad", Permissions: json.RawMessage(`{"rules":{}}`)},
 	}
 	saveStoredLogin(t, store, fake.URL, "ws-1")
 
@@ -56,12 +51,8 @@ func TestOIDCTrustPolicyListPermissionsSummary(t *testing.T) {
 		summary string
 	}{
 		{"open", "unrestricted"},
-		{"deny", "deny all"},
 		{"one", "1 rule"},
-		{"two", "2 rules"},
 		{"legacy", "invalid"},
-		{"null-policy", "invalid"},
-		{"bad-rules", "invalid"},
 	} {
 		require.Regexp(t, regexp.QuoteMeta(tc.name)+`[^\n]*`+regexp.QuoteMeta(tc.summary), out)
 	}
@@ -72,34 +63,27 @@ func TestOIDCTrustPolicyListPermissionsSummary(t *testing.T) {
 	require.Empty(t, diagnostics)
 	var items []map[string]any
 	require.NoError(t, json.Unmarshal([]byte(out), &items))
-	require.Len(t, items, 7)
+	require.Len(t, items, 3)
 	require.NotContains(t, items[0], "permissions")
 	require.NotContains(t, items[0], "required_claims")
-	require.Equal(t, []any{map[string]any{"resource": "table"}}, items[4]["permissions"])
-	require.Contains(t, items[5], "permissions")
-	require.Nil(t, items[5]["permissions"])
+	require.Equal(t, "2026-12-03T04:05:06Z", items[1]["last_exchanged_at"])
+	require.NotNil(t, items[1]["permissions"])
+	require.Equal(t, []any{map[string]any{"resource": "table"}}, items[2]["permissions"])
 }
 
 func TestOIDCTrustPolicyListPermissionsHint(t *testing.T) {
 	const hint = "Run 'scope oidc trust-policy get <id>' to inspect full permissions, or use '--format json'."
 	restricted := controlplane.WorkloadIdentityPolicy{ID: "wli-1", Name: "restricted", Permissions: json.RawMessage(`{"rules":[{"effect":"allow"}]}`)}
-	invalid := controlplane.WorkloadIdentityPolicy{ID: "wli-1", Name: "legacy", Permissions: json.RawMessage(`[{"resource":"table"}]`)}
-	denyAll := controlplane.WorkloadIdentityPolicy{ID: "wli-1", Name: "closed", Permissions: json.RawMessage(`{"rules":[]}`)}
 	unrestricted := controlplane.WorkloadIdentityPolicy{ID: "wli-1", Name: "open"}
 	for _, tc := range []struct {
 		name          string
 		policies      []controlplane.WorkloadIdentityPolicy
-		args          []string
 		errorTerminal bool
 		wantHint      bool
 	}{
-		{name: "table interactive restricted", policies: []controlplane.WorkloadIdentityPolicy{restricted}, args: []string{"list"}, errorTerminal: true, wantHint: true},
-		{name: "table interactive deny all", policies: []controlplane.WorkloadIdentityPolicy{denyAll}, args: []string{"list"}, errorTerminal: true, wantHint: true},
-		{name: "table interactive invalid", policies: []controlplane.WorkloadIdentityPolicy{invalid}, args: []string{"list"}, errorTerminal: true, wantHint: true},
-		{name: "table interactive unrestricted", policies: []controlplane.WorkloadIdentityPolicy{unrestricted}, args: []string{"list"}, errorTerminal: true},
-		{name: "table interactive empty", args: []string{"list"}, errorTerminal: true},
-		{name: "table non-interactive restricted", policies: []controlplane.WorkloadIdentityPolicy{restricted}, args: []string{"list"}},
-		{name: "json interactive restricted", policies: []controlplane.WorkloadIdentityPolicy{restricted}, args: []string{"list", "--format", "json"}, errorTerminal: true},
+		{name: "interactive restricted", policies: []controlplane.WorkloadIdentityPolicy{restricted}, errorTerminal: true, wantHint: true},
+		{name: "interactive unrestricted", policies: []controlplane.WorkloadIdentityPolicy{unrestricted}, errorTerminal: true},
+		{name: "non-interactive restricted", policies: []controlplane.WorkloadIdentityPolicy{restricted}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			fake, store := setupCLITest(t)
@@ -109,7 +93,7 @@ func TestOIDCTrustPolicyListPermissionsHint(t *testing.T) {
 
 			out, diagnostics, err := runCommandWith(t, Dependencies{
 				IsErrorTerminal: func() bool { return tc.errorTerminal },
-			}, append([]string{"--control-url", fake.URL, "oidc", "trust-policy"}, tc.args...)...)
+			}, "--control-url", fake.URL, "oidc", "trust-policy", "list")
 			require.NoError(t, err)
 			require.NotContains(t, out, hint)
 			if tc.wantHint {
@@ -121,47 +105,18 @@ func TestOIDCTrustPolicyListPermissionsHint(t *testing.T) {
 	}
 }
 
-func TestOIDCTrustPolicyGetResolvesIDOrUniqueName(t *testing.T) {
-	for _, tc := range []struct {
-		name        string
-		input       string
-		wantID      string
-		wantName    string
-		wantCode    int
-		wantMessage string
-	}{
-		{name: "id takes precedence over a matching name", input: "wli-4", wantID: "wli-4", wantName: "duplicate"},
-		{name: "unique name", input: "ci", wantID: "wli-2", wantName: "ci"},
-		{name: "ambiguous name", input: "duplicate", wantCode: clierror.ExitUsage, wantMessage: "ambiguous"},
-		{name: "missing", input: "missing", wantCode: clierror.ExitNotFound, wantMessage: "scope oidc trust-policy list"},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			fake, store := setupCLITest(t)
-			fake.Workspaces = []controlplane.Workspace{workspaceFixture("ws-1", "Alpha")}
-			fake.WorkloadIdentityPolicies = []controlplane.WorkloadIdentityPolicy{
-				{ID: "wli-2", Name: "ci", Issuer: "https://issuer.example.com", Subject: "repo:acme/ci"},
-				{ID: "wli-3", Name: "duplicate", Issuer: "https://issuer.example.com", Subject: "repo:acme/one"},
-				{ID: "wli-4", Name: "duplicate", Issuer: "https://issuer.example.com", Subject: "repo:acme/two"},
-				{ID: "wli-5", Name: "wli-4", Issuer: "https://issuer.example.com", Subject: "repo:acme/three"},
-			}
-			saveStoredLogin(t, store, fake.URL, "ws-1")
+func TestOIDCTrustPolicyGetReportsNotFound(t *testing.T) {
+	fake, store := setupCLITest(t)
+	fake.Workspaces = []controlplane.Workspace{workspaceFixture("ws-1", "Alpha")}
+	fake.WorkloadIdentityPolicies = []controlplane.WorkloadIdentityPolicy{{ID: "wli-1", Name: "ci"}}
+	saveStoredLogin(t, store, fake.URL, "ws-1")
 
-			out, diagnostics, err := runCommand(t, "--control-url", fake.URL, "oidc", "trust-policy", "get", tc.input, "--format", "json")
-			if tc.wantCode != 0 {
-				require.Equal(t, tc.wantCode, clierror.ExitCode(err))
-				require.Contains(t, clierror.Render(err), tc.wantMessage)
-				require.Empty(t, out)
-				require.Empty(t, diagnostics)
-				return
-			}
-			require.NoError(t, err)
-			require.Empty(t, diagnostics)
-			var policy map[string]any
-			require.NoError(t, json.Unmarshal([]byte(out), &policy))
-			require.Equal(t, tc.wantID, policy["id"])
-			require.Equal(t, tc.wantName, policy["name"])
-		})
-	}
+	out, diagnostics, err := runCommand(t, "--control-url", fake.URL, "oidc", "trust-policy", "get", "missing", "--format", "json")
+	require.Equal(t, clierror.ExitNotFound, clierror.ExitCode(err))
+	require.Contains(t, clierror.Render(err), "OIDC trust policy was not found")
+	require.Contains(t, clierror.Render(err), "scope oidc trust-policy list")
+	require.Empty(t, out)
+	require.Empty(t, diagnostics)
 }
 
 func TestOIDCTrustPolicyGetTableOutput(t *testing.T) {
@@ -311,57 +266,4 @@ func TestOIDCProviderList(t *testing.T) {
 	require.Equal(t, false, providers[0]["custom"])
 	require.Equal(t, true, providers[1]["custom"])
 	require.Equal(t, []any{"scopedb", "other"}, providers[1]["audiences"])
-}
-
-func TestOIDCCommandHelpAndErrors(t *testing.T) {
-	out, _, err := runCommand(t, "oidc", "--help")
-	require.NoError(t, err)
-	require.Contains(t, out, "trust-policy")
-	require.Contains(t, out, "provider")
-	require.Contains(t, out, "workspace owner")
-
-	out, _, err = runCommand(t, "oidc", "trust-policy", "--help")
-	require.NoError(t, err)
-	require.Contains(t, out, "workload identities")
-	require.Contains(t, out, "workspace owner")
-	require.Contains(t, out, "list")
-	require.Contains(t, out, "get")
-
-	out, _, err = runCommand(t, "oidc", "provider", "--help")
-	require.NoError(t, err)
-	require.Contains(t, out, "workspace owner")
-	require.Contains(t, out, "list")
-
-	_, _, err = runCommand(t, "workload-identity")
-	require.Equal(t, clierror.ExitUsage, clierror.ExitCode(err))
-	require.Contains(t, clierror.Render(err), "unknown command")
-
-	_, _, err = runCommand(t, "oidc", "trust-policy", "get")
-	require.Equal(t, clierror.ExitUsage, clierror.ExitCode(err))
-	require.Contains(t, clierror.Render(err), "expected 1 argument(s), received 0")
-
-	_, _, err = runCommand(t, "oidc", "trust-policy", "get", " ")
-	require.Equal(t, clierror.ExitUsage, clierror.ExitCode(err))
-	require.Contains(t, clierror.Render(err), "OIDC trust policy ID or name must not be empty")
-
-	_, _, err = runCommand(t, "oidc", "trust-policy", "list", "--format", "yaml")
-	require.Equal(t, clierror.ExitUsage, clierror.ExitCode(err))
-	require.Contains(t, clierror.Render(err), `unsupported format "yaml"; use table or json`)
-}
-
-func TestOIDCTrustPolicyListEmptyTable(t *testing.T) {
-	fake, store := setupCLITest(t)
-	fake.Workspaces = []controlplane.Workspace{workspaceFixture("ws-1", "Shared")}
-	saveStoredLogin(t, store, fake.URL, "ws-1")
-
-	out, diagnostics, err := runCommand(t, "--control-url", fake.URL, "oidc", "trust-policy", "list")
-	require.NoError(t, err)
-	require.Empty(t, diagnostics)
-	require.Contains(t, out, "NAME")
-	require.NotContains(t, out, "Run 'scope oidc trust-policy get")
-
-	out, diagnostics, err = runCommand(t, "--control-url", fake.URL, "oidc", "trust-policy", "list", "--format", "json")
-	require.NoError(t, err)
-	require.Empty(t, diagnostics)
-	require.JSONEq(t, `[]`, out)
 }

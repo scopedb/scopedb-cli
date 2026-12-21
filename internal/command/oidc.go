@@ -21,7 +21,6 @@ import (
 	"time"
 
 	"github.com/jedib0t/go-pretty/v6/table"
-	"github.com/scopedb/scopedb-cli/internal/clierror"
 	"github.com/scopedb/scopedb-cli/internal/controlplane"
 	"github.com/scopedb/scopedb-cli/internal/output"
 	"github.com/spf13/cobra"
@@ -150,7 +149,10 @@ func (a *app) newOIDCTrustPolicyGetCommand() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			policy, err := resolveOIDCTrustPolicy(policies, value)
+			policy, err := resolveByIDOrUniqueName(policies, value,
+				func(policy controlplane.WorkloadIdentityPolicy) string { return policy.ID },
+				func(policy controlplane.WorkloadIdentityPolicy) string { return policy.Name },
+				"OIDC trust policy", "scope oidc trust-policy list")
 			if err != nil {
 				return err
 			}
@@ -186,31 +188,6 @@ func (a *app) newOIDCTrustPolicyGetCommand() *cobra.Command {
 	}
 	command.Flags().StringVar(&format, "format", structuredFormatTable, "output format: table or json")
 	return command
-}
-
-func resolveOIDCTrustPolicy(policies []controlplane.WorkloadIdentityPolicy, value string) (controlplane.WorkloadIdentityPolicy, error) {
-	for _, policy := range policies {
-		if policy.ID == value {
-			return policy, nil
-		}
-	}
-	var matches []controlplane.WorkloadIdentityPolicy
-	for _, policy := range policies {
-		if policy.Name == value {
-			matches = append(matches, policy)
-		}
-	}
-	switch len(matches) {
-	case 1:
-		return matches[0], nil
-	case 0:
-		return controlplane.WorkloadIdentityPolicy{}, clierror.WithHint(
-			clierror.New(clierror.ExitNotFound, "OIDC trust policy was not found"),
-			"use an ID from 'scope oidc trust-policy list'",
-		)
-	default:
-		return controlplane.WorkloadIdentityPolicy{}, usageError("OIDC trust policy name is ambiguous; use its ID from 'scope oidc trust-policy list'")
-	}
 }
 
 func formatRequiredClaims(claims map[string]string) string {
