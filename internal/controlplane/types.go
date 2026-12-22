@@ -114,6 +114,14 @@ type CreateWorkloadIdentityRequest struct {
 	Permissions    json.RawMessage   `json:"permissions,omitempty"`
 }
 
+// UpdateWorkloadIdentityRequest changes a trust policy in place. Each field is
+// omitted when nil, serialized as null when set to JSON null, and sent as the
+// supplied JSON value otherwise.
+type UpdateWorkloadIdentityRequest struct {
+	RequiredClaims json.RawMessage `json:"required_claims,omitempty"`
+	Permissions    json.RawMessage `json:"permissions,omitempty"`
+}
+
 type CreateWorkloadIdentityProviderRequest struct {
 	Name      string   `json:"name"`
 	Issuer    string   `json:"issuer"`

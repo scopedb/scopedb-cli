@@ -67,6 +67,10 @@ type fakeControlPlane struct {
 	WorkloadIdentityProviders []controlplane.WorkloadIdentityProvider
 
 	WorkloadIdentityRequestBodies         [][]byte
+	WorkloadIdentityUpdatePaths           []string
+	WorkloadIdentityUpdateBodies          [][]byte
+	WorkloadIdentityUpdateStatus          int
+	WorkloadIdentityUpdateError           string
 	WorkloadIdentityDeletePaths           []string
 	DeletedWorkloadIdentities             []string
 	WorkloadIdentityProviderRequestBodies [][]byte
@@ -217,7 +221,12 @@ func (f *fakeControlPlane) serveWorkspace(w http.ResponseWriter, r *http.Request
 		return
 	}
 	if len(parts) == 2 && strings.HasPrefix(parts[1], "workload-identities/") {
-		f.serveWorkloadIdentityDelete(w, r, strings.TrimPrefix(parts[1], "workload-identities/"))
+		id := strings.TrimPrefix(parts[1], "workload-identities/")
+		if r.Method == http.MethodPatch {
+			f.serveWorkloadIdentityUpdate(w, r, id)
+			return
+		}
+		f.serveWorkloadIdentityDelete(w, r, id)
 		return
 	}
 	if len(parts) == 2 && strings.HasPrefix(parts[1], "api-keys/") {
@@ -317,6 +326,60 @@ func (f *fakeControlPlane) serveWorkloadIdentityProviders(w http.ResponseWriter,
 		f.t.Errorf("unexpected workload identity provider method: %s %s", r.Method, r.URL.Path)
 		w.WriteHeader(http.StatusMethodNotAllowed)
 	}
+}
+
+func (f *fakeControlPlane) serveWorkloadIdentityUpdate(w http.ResponseWriter, r *http.Request, id string) {
+	if !assert.Equal(f.t, http.MethodPatch, r.Method) {
+		w.WriteHeader(http.StatusMethodNotAllowed)
+		return
+	}
+	body, err := io.ReadAll(r.Body)
+	require.NoError(f.t, err)
+	f.mu.Lock()
+	f.WorkloadIdentityUpdatePaths = append(f.WorkloadIdentityUpdatePaths, r.URL.EscapedPath())
+	f.WorkloadIdentityUpdateBodies = append(f.WorkloadIdentityUpdateBodies, body)
+	status := f.WorkloadIdentityUpdateStatus
+	message := f.WorkloadIdentityUpdateError
+	f.mu.Unlock()
+	if status != 0 {
+		if message == "" {
+			message = http.StatusText(status)
+		}
+		f.writeJSON(w, status, map[string]any{"error": map[string]string{"message": message}})
+		return
+	}
+	var wire map[string]json.RawMessage
+	require.NoError(f.t, json.Unmarshal(body, &wire))
+	var policy controlplane.WorkloadIdentityPolicy
+	found := false
+	for _, candidate := range f.WorkloadIdentityPolicies {
+		if candidate.ID == id {
+			policy = candidate
+			found = true
+			break
+		}
+	}
+	if !found {
+		f.writeJSON(w, http.StatusOK, controlplane.WorkloadIdentityPolicy{ID: id})
+		return
+	}
+	if raw, ok := wire["permissions"]; ok {
+		if string(raw) == "null" {
+			policy.Permissions = nil
+		} else {
+			policy.Permissions = raw
+		}
+	}
+	if raw, ok := wire["required_claims"]; ok {
+		if string(raw) == "null" {
+			policy.RequiredClaims = nil
+		} else {
+			var claims map[string]string
+			require.NoError(f.t, json.Unmarshal(raw, &claims))
+			policy.RequiredClaims = claims
+		}
+	}
+	f.writeJSON(w, http.StatusOK, policy)
 }
 
 func (f *fakeControlPlane) serveWorkloadIdentityDelete(w http.ResponseWriter, r *http.Request, id string) {

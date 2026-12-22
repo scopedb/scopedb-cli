@@ -152,6 +152,12 @@ func (c *Client) CreateWorkloadIdentity(ctx context.Context, token, workspaceID 
 	return response, err
 }
 
+func (c *Client) UpdateWorkloadIdentity(ctx context.Context, token, workspaceID, id string, request UpdateWorkloadIdentityRequest) (WorkloadIdentityPolicy, error) {
+	var response WorkloadIdentityPolicy
+	err := c.doJSON(ctx, http.MethodPatch, workspacePath(workspaceID)+"/workload-identities/"+url.PathEscape(id), token, request, &response)
+	return response, err
+}
+
 func (c *Client) DeleteWorkloadIdentity(ctx context.Context, token, workspaceID, id string) error {
 	return c.doJSON(ctx, http.MethodDelete, workspacePath(workspaceID)+"/workload-identities/"+url.PathEscape(id), token, nil, nil)
 }
