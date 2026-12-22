@@ -78,7 +78,6 @@ func TestClientExchangesOIDCToken(t *testing.T) {
 	require.Equal(t, OIDCExchangeResponse{
 		AccessToken: "sk_exchange",
 		TokenType:   "Bearer",
-		ExpiresIn:   1800,
 		ExpiresAt:   time.Date(2026, 11, 5, 12, 30, 0, 0, time.UTC),
 		WorkspaceID: "ws-1",
 		Endpoint:    "https://ws-1.data.example.com",
@@ -160,7 +159,7 @@ func TestClientListsWorkloadIdentityManagementResources(t *testing.T) {
 	policies, err := client.ListWorkloadIdentities(t.Context(), "session-secret", "ws-1")
 	require.NoError(t, err)
 	require.Equal(t, []WorkloadIdentityPolicy{{
-		ID: "wli-1", WorkspaceID: "ws-1", Name: "ci", Issuer: "https://issuer.example.com",
+		ID: "wli-1", Name: "ci", Issuer: "https://issuer.example.com",
 		Audience: "scopedb", Subject: "repo:acme/app", RequiredClaims: map[string]string{"environment": "production"},
 		Permissions: json.RawMessage(`[{"resource":"table"}]`), CreatedBy: "owner@example.com",
 		CreatedAt:       time.Date(2026, 12, 1, 2, 3, 4, 0, time.UTC),
@@ -171,8 +170,8 @@ func TestClientListsWorkloadIdentityManagementResources(t *testing.T) {
 	providers, err := client.ListWorkloadIdentityProviders(t.Context(), "session-secret", "ws-1")
 	require.NoError(t, err)
 	require.Equal(t, []WorkloadIdentityProvider{
-		{Name: "GitHub", Issuer: "https://token.actions.githubusercontent.com", Audience: "scopedb", Audiences: []string{"scopedb"}, Custom: false},
-		{Name: "Raft", Issuer: "https://api.raft.build/oidc/team", Audience: "scopedb", Audiences: []string{"scopedb", "other"}, Custom: true},
+		{Name: "GitHub", Issuer: "https://token.actions.githubusercontent.com", Audiences: []string{"scopedb"}, Custom: false},
+		{Name: "Raft", Issuer: "https://api.raft.build/oidc/team", Audiences: []string{"scopedb", "other"}, Custom: true},
 	}, providers)
 }
 

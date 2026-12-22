@@ -20,11 +20,8 @@ import (
 )
 
 type User struct {
-	ID           string `json:"id"`
-	Email        string `json:"email"`
-	Status       string `json:"status"`
-	Introduction string `json:"introduction"`
-	CreatedAt    string `json:"created_at"`
+	Email  string `json:"email"`
+	Status string `json:"status"`
 }
 
 // Workspace summarises a workspace the account can access. Workspaces scheduled for deletion stay
@@ -32,8 +29,6 @@ type User struct {
 type Workspace struct {
 	ID                     string     `json:"id"`
 	DisplayName            *string    `json:"display_name"`
-	Provider               string     `json:"provider"`
-	Region                 string     `json:"region"`
 	ProvisioningStatus     string     `json:"provisioning_status"`
 	ScheduledForDeletionAt *time.Time `json:"scheduled_for_deletion_at"`
 }
@@ -78,7 +73,6 @@ type Provisioning struct {
 type TokenExchangeResponse struct {
 	AccessToken string    `json:"access_token"`
 	TokenType   string    `json:"token_type"`
-	ExpiresIn   int       `json:"expires_in"`
 	ExpiresAt   time.Time `json:"expires_at"`
 }
 
@@ -87,7 +81,6 @@ type TokenExchangeResponse struct {
 type OIDCExchangeResponse struct {
 	AccessToken string    `json:"access_token"`
 	TokenType   string    `json:"token_type"`
-	ExpiresIn   int       `json:"expires_in"`
 	ExpiresAt   time.Time `json:"expires_at"`
 	WorkspaceID string    `json:"workspace_id"`
 	Endpoint    string    `json:"endpoint"`
@@ -115,7 +108,6 @@ type APIKey struct {
 
 type WorkloadIdentityPolicy struct {
 	ID              string            `json:"id"`
-	WorkspaceID     string            `json:"workspace_id"`
 	Name            string            `json:"name"`
 	Issuer          string            `json:"issuer"`
 	Audience        string            `json:"audience"`
@@ -131,7 +123,6 @@ type WorkloadIdentityPolicy struct {
 type WorkloadIdentityProvider struct {
 	Name      string   `json:"name"`
 	Issuer    string   `json:"issuer"`
-	Audience  string   `json:"audience"`
 	Audiences []string `json:"audiences"`
 	Custom    bool     `json:"custom"`
 }

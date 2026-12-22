@@ -191,7 +191,7 @@ func (f *fakeOAuth) refreshCalls() int {
 
 func accessTokens(access, refresh string) controlplane.TokenSet {
 	return controlplane.TokenSet{
-		AccessToken: access, TokenType: "Bearer", ExpiresIn: 3600,
+		AccessToken: access, ExpiresIn: 3600,
 		RefreshToken: refresh, RefreshTokenExpiresIn: 1209600,
 	}
 }

@@ -45,11 +45,9 @@ type AuthorizationServerMetadata struct {
 // expires_in that reports how long the refresh token stays usable.
 type TokenSet struct {
 	AccessToken           string `json:"access_token"`
-	TokenType             string `json:"token_type"`
 	ExpiresIn             int64  `json:"expires_in"`
 	RefreshToken          string `json:"refresh_token"`
 	RefreshTokenExpiresIn int64  `json:"refresh_token_expires_in"`
-	Scope                 string `json:"scope"`
 }
 
 type DeviceAuthorization struct {

@@ -105,7 +105,7 @@ func newFakeControlPlane(t *testing.T) *fakeControlPlane {
 			VerificationURIComplete: "https://console.example.com/oauth/device#user_code=BCDF-GHJK-LMNP",
 			ExpiresIn:               600,
 		},
-		User:    controlplane.User{ID: "user-1", Email: "dev@example.com", Status: "active"},
+		User:    controlplane.User{Email: "dev@example.com", Status: "active"},
 		Details: map[string]controlplane.WorkspaceDetails{},
 	}
 	fake.Server = httptest.NewServer(http.HandlerFunc(fake.serve))
@@ -332,11 +332,9 @@ func (f *fakeControlPlane) serveToken(w http.ResponseWriter, r *http.Request) {
 func (f *fakeControlPlane) tokenSet(access, refresh string) controlplane.TokenSet {
 	set := controlplane.TokenSet{
 		AccessToken:           access,
-		TokenType:             "Bearer",
 		ExpiresIn:             3600,
 		RefreshToken:          refresh,
 		RefreshTokenExpiresIn: 1209600,
-		Scope:                 controlplane.ScopePlatform,
 	}
 	if f.TokenResponseMutate != nil {
 		f.TokenResponseMutate(&set)
@@ -381,8 +379,6 @@ func workspaceFixture(id, name string) controlplane.Workspace {
 	return controlplane.Workspace{
 		ID:                 id,
 		DisplayName:        &name,
-		Provider:           "aws",
-		Region:             "us-east-1",
 		ProvisioningStatus: "ready",
 	}
 }

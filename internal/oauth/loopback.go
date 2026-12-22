@@ -27,11 +27,10 @@ import (
 )
 
 type Callback struct {
-	Code             string
-	State            string
-	Issuer           string
-	Error            string
-	ErrorDescription string
+	Code   string
+	State  string
+	Issuer string
+	Error  string
 }
 
 // Loopback is a one-shot HTTP listener on a loopback address that receives the authorization
@@ -107,11 +106,10 @@ func (l *Loopback) handle(writer http.ResponseWriter, request *http.Request) {
 	}
 	query := request.URL.Query()
 	callback := Callback{
-		Code:             query.Get("code"),
-		State:            query.Get("state"),
-		Issuer:           query.Get("iss"),
-		Error:            query.Get("error"),
-		ErrorDescription: query.Get("error_description"),
+		Code:   query.Get("code"),
+		State:  query.Get("state"),
+		Issuer: query.Get("iss"),
+		Error:  query.Get("error"),
 	}
 	writer.Header().Set("Content-Type", "text/html; charset=utf-8")
 	writer.Header().Set("Cache-Control", "no-store")
