@@ -137,6 +137,24 @@ func (c *Client) RevokeAPIKey(ctx context.Context, token, workspaceID, id string
 	return c.doJSON(ctx, http.MethodDelete, workspacePath(workspaceID)+"/api-keys/"+url.PathEscape(id), token, nil, nil)
 }
 
+func (c *Client) ListWorkloadIdentities(ctx context.Context, token, workspaceID string) ([]WorkloadIdentityPolicy, error) {
+	var response []WorkloadIdentityPolicy
+	err := c.doJSON(ctx, http.MethodGet, workspacePath(workspaceID)+"/workload-identities", token, nil, &response)
+	if response == nil && err == nil {
+		response = []WorkloadIdentityPolicy{}
+	}
+	return response, err
+}
+
+func (c *Client) ListWorkloadIdentityProviders(ctx context.Context, token, workspaceID string) ([]WorkloadIdentityProvider, error) {
+	var response []WorkloadIdentityProvider
+	err := c.doJSON(ctx, http.MethodGet, workspacePath(workspaceID)+"/workload-identities/providers", token, nil, &response)
+	if response == nil && err == nil {
+		response = []WorkloadIdentityProvider{}
+	}
+	return response, err
+}
+
 func (c *Client) Health(ctx context.Context) error {
 	return c.doJSON(ctx, http.MethodGet, "/livez", "", nil, nil)
 }

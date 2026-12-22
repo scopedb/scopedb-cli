@@ -51,12 +51,14 @@ func TestServiceURLOverridesAreHidden(t *testing.T) {
 }
 
 func TestCommandsReportTableWriteFailures(t *testing.T) {
-	for _, args := range []string{"workspace list", "workspace get", "api-key list", "api-key get key-1", "auth status", "doctor"} {
+	for _, args := range []string{"workspace list", "workspace get", "api-key list", "api-key get key-1", "oidc trust-policy list", "oidc trust-policy get wli-1", "oidc provider list", "auth status", "doctor"} {
 		t.Run(args, func(t *testing.T) {
 			fake, store := setupCLITest(t)
 			fake.Workspaces = []controlplane.Workspace{workspaceFixture("ws-1", "Alpha")}
 			fake.Details["ws-1"] = controlplane.WorkspaceDetails{Workspace: fake.Workspaces[0]}
 			fake.APIKeys = []controlplane.APIKey{{ID: "key-1", Name: "automation", Status: "active"}}
+			fake.WorkloadIdentityPolicies = []controlplane.WorkloadIdentityPolicy{{ID: "wli-1", Name: "ci"}}
+			fake.WorkloadIdentityProviders = []controlplane.WorkloadIdentityProvider{{Name: "GitHub"}}
 			if args == "doctor" {
 				fake.User.Status = "pending"
 			}

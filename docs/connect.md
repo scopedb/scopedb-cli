@@ -100,6 +100,16 @@ Each `scope` invocation exchanges the token for a short-lived workspace credenti
 
 Outside GitHub Actions, arrange for `SCOPEDB_WORKSPACE_ID` and `SCOPEDB_OIDC_TOKEN` to be set in the job environment, with the token requested for the control-plane origin as its audience.
 
+## Inspect OIDC trust policies
+
+Workspace owners can inspect the workspace's OpenID Connect trust policies and providers with `scope oidc trust-policy list`, `scope oidc trust-policy get <id>`, and `scope oidc provider list`. These commands require a workspace owner login; other workspace members receive an authorization error. The API calls these resources workload identities and workload identity providers.
+
+`scope oidc trust-policy list` shows each policy's name, ID, issuer, subject, permissions summary, and last exchange time. The `PERMISSIONS` summary uses the same values as `scope api-key list`: `unrestricted` when no policy is set, `deny all` for an empty `rules` array, a rule count such as `1 rule` or `2 rules`, or `invalid` for a value that cannot be parsed. When any listed policy is restricted or has an invalid value, an interactive terminal also prints a one-line hint to stderr pointing to `scope oidc trust-policy get <id>` and `--format json`.
+
+`scope oidc trust-policy get <id>` shows one policy's metadata and full permissions JSON, or `unrestricted` when no policy is set; legacy or invalid policy values are printed as stored. It requires an ID from `scope oidc trust-policy list`; names are not accepted. `--format json` prints the same single object as one entry of `scope oidc trust-policy list --format json`.
+
+`scope oidc provider list` shows each provider's name, issuer, audiences, and whether it is `built-in` or `custom`. `--format json` returns the API fields unchanged for trust policy and provider listings and for a single trust policy.
+
 ## Connect an SDK
 
 Pass the endpoint and key explicitly to your SDK client; the CLI does not configure SDKs or export its short-lived login credentials.

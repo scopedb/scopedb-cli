@@ -55,15 +55,17 @@ type fakeControlPlane struct {
 	Device                controlplane.DeviceAuthorization
 	DeviceOutcomes        []string
 
-	User                controlplane.User
-	Workspaces          []controlplane.Workspace
-	Details             map[string]controlplane.WorkspaceDetails
-	Exchange            controlplane.TokenExchangeResponse
-	APIKeys             []controlplane.APIKey
-	APIKeyRequests      []controlplane.CreateAPIKeyRequest
-	APIKeyRequestBodies [][]byte
-	RevokedAPIKeys      []string
-	TokenResponseMutate func(*controlplane.TokenSet)
+	User                      controlplane.User
+	Workspaces                []controlplane.Workspace
+	Details                   map[string]controlplane.WorkspaceDetails
+	Exchange                  controlplane.TokenExchangeResponse
+	APIKeys                   []controlplane.APIKey
+	APIKeyRequests            []controlplane.CreateAPIKeyRequest
+	APIKeyRequestBodies       [][]byte
+	RevokedAPIKeys            []string
+	WorkloadIdentityPolicies  []controlplane.WorkloadIdentityPolicy
+	WorkloadIdentityProviders []controlplane.WorkloadIdentityProvider
+	TokenResponseMutate       func(*controlplane.TokenSet)
 
 	OIDCExchange       controlplane.OIDCExchangeResponse
 	OIDCExchangeStatus int
@@ -195,6 +197,14 @@ func (f *fakeControlPlane) serveWorkspace(w http.ResponseWriter, r *http.Request
 		f.serveAPIKeys(w, r)
 		return
 	}
+	if len(parts) == 2 && parts[1] == "workload-identities" {
+		f.serveWorkloadIdentities(w, r)
+		return
+	}
+	if len(parts) == 2 && parts[1] == "workload-identities/providers" {
+		f.serveWorkloadIdentityProviders(w, r)
+		return
+	}
 	if len(parts) == 2 && strings.HasPrefix(parts[1], "api-keys/") {
 		if !assert.Equal(f.t, http.MethodDelete, r.Method) {
 			w.WriteHeader(http.StatusMethodNotAllowed)
@@ -239,6 +249,26 @@ func (f *fakeControlPlane) serveAPIKeys(w http.ResponseWriter, r *http.Request) 
 		f.t.Errorf("unexpected API key method: %s %s", r.Method, r.URL.Path)
 		http.NotFound(w, r)
 	}
+}
+
+func (f *fakeControlPlane) serveWorkloadIdentities(w http.ResponseWriter, r *http.Request) {
+	if !assert.Equal(f.t, http.MethodGet, r.Method) {
+		w.WriteHeader(http.StatusMethodNotAllowed)
+		return
+	}
+	policies := make([]controlplane.WorkloadIdentityPolicy, len(f.WorkloadIdentityPolicies))
+	copy(policies, f.WorkloadIdentityPolicies)
+	f.writeJSON(w, http.StatusOK, policies)
+}
+
+func (f *fakeControlPlane) serveWorkloadIdentityProviders(w http.ResponseWriter, r *http.Request) {
+	if !assert.Equal(f.t, http.MethodGet, r.Method) {
+		w.WriteHeader(http.StatusMethodNotAllowed)
+		return
+	}
+	providers := make([]controlplane.WorkloadIdentityProvider, len(f.WorkloadIdentityProviders))
+	copy(providers, f.WorkloadIdentityProviders)
+	f.writeJSON(w, http.StatusOK, providers)
 }
 
 func (f *fakeControlPlane) serveToken(w http.ResponseWriter, r *http.Request) {

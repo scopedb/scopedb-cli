@@ -53,6 +53,7 @@ func NewRoot(deps Dependencies) *cobra.Command {
 		a.newAuthCommand(),
 		a.newWorkspaceCommand(),
 		a.newAPIKeyCommand(),
+		a.newOIDCCommand(),
 		a.newQueryCommand(),
 		a.newCatalogCommand(),
 		a.newDoctorCommand(),
