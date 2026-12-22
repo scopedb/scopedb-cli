@@ -202,7 +202,7 @@ func (f *fakeControlPlane) serveWorkspace(w http.ResponseWriter, r *http.Request
 		return
 	}
 	if len(parts) == 2 && parts[1] == "workload-identities" {
-		f.serveWorkloadIdentities(w, r, parts[0])
+		f.serveWorkloadIdentities(w, r)
 		return
 	}
 	if len(parts) == 2 && parts[1] == "workload-identities/providers" {
@@ -255,7 +255,7 @@ func (f *fakeControlPlane) serveAPIKeys(w http.ResponseWriter, r *http.Request) 
 	}
 }
 
-func (f *fakeControlPlane) serveWorkloadIdentities(w http.ResponseWriter, r *http.Request, workspaceID string) {
+func (f *fakeControlPlane) serveWorkloadIdentities(w http.ResponseWriter, r *http.Request) {
 	switch r.Method {
 	case http.MethodGet:
 		policies := make([]controlplane.WorkloadIdentityPolicy, len(f.WorkloadIdentityPolicies))

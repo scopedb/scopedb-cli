@@ -111,7 +111,7 @@ scope oidc provider create raft --issuer https://api.raft.build/oidc/acme-team -
 scope oidc provider list
 ```
 
-The provider name, issuer URL, and optional repeatable `--audience` values describe the tokens the provider accepts; omit `--audience` to default to the control-plane OAuth issuer. Registration fetches the issuer's OpenID configuration (`/.well-known/openid-configuration`) server-side and rejects issuers that do not serve a matching discovery document with usable signing keys. The default table prints the created provider like a `scope oidc provider list` row; `--format json` prints the API object.
+The provider name, issuer URL, and optional repeatable `--audience` values describe the tokens the provider accepts; omit `--audience` to default to the control-plane OAuth issuer. Registration fetches the issuer's OpenID configuration (`/.well-known/openid-configuration`) server-side and rejects issuers that do not serve a matching discovery document with usable signing keys. The default table prints the created provider like a `scope oidc provider list` row; `--format json` prints the created provider as JSON.
 
 Then create a trust policy for that provider's exact issuer:
 
