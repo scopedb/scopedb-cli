@@ -487,7 +487,7 @@ func (a *app) newOIDCProviderDeleteCommand() *cobra.Command {
 	command := &cobra.Command{
 		Use:   "delete <issuer>",
 		Short: "Delete a custom OIDC provider by issuer",
-		Long:  "Delete a custom OpenID Connect provider by its issuer URL. These providers are called workload identity providers in the API. Run 'scope oidc provider list' to find custom provider issuers. Built-in providers cannot be deleted. Deleting a custom provider is irreversible and also removes trust policies that use its issuer, along with their exchanged credentials.\n\nThe command prompts for confirmation before deleting. Pass --yes to skip the prompt, which is required when input is not interactive. Use '--format json' to print the result as JSON. These commands require a workspace owner login.",
+		Long:  "Delete a custom OpenID Connect provider by its issuer URL. These providers are called workload identity providers in the API. Run 'scope oidc provider list' to find custom provider issuers. Built-in providers cannot be deleted. Deleting a custom provider is irreversible and also removes trust policies that use its issuer, along with their exchanged credentials.\n\nBefore deleting, the command prints a warning that lists the trust policies which will also be deleted, then prompts for confirmation. Pass --yes to skip the prompt, which is required when input is not interactive. Use '--format json' to print the result as JSON. These commands require a workspace owner login.",
 		Args:  exactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if err := validateTextFormat(format); err != nil {
@@ -532,6 +532,40 @@ func (a *app) newOIDCProviderDeleteCommand() *cobra.Command {
 					clierror.New(clierror.ExitUsage, fmt.Sprintf("OIDC provider %q is built in and cannot be deleted", value)),
 					"run 'scope oidc provider list' to see custom providers",
 				)
+			}
+			policies, err := runtime.control.ListWorkloadIdentities(cmd.Context(), state.AccessToken, state.WorkspaceID)
+			if err != nil {
+				return err
+			}
+			var affected []controlplane.WorkloadIdentityPolicy
+			for _, policy := range policies {
+				if policy.Issuer == provider.Issuer {
+					affected = append(affected, policy)
+				}
+			}
+			sort.Slice(affected, func(i, j int) bool {
+				if affected[i].Name != affected[j].Name {
+					return affected[i].Name < affected[j].Name
+				}
+				return affected[i].ID < affected[j].ID
+			})
+			if len(affected) == 0 {
+				if _, err := fmt.Fprintf(a.errOut, "Warning: deleting OIDC provider %s (%s) also deletes any trust policies that use its issuer, along with their exchanged credentials.\n", provider.Name, provider.Issuer); err != nil {
+					return err
+				}
+			} else {
+				noun := "trust policies"
+				if len(affected) == 1 {
+					noun = "trust policy"
+				}
+				if _, err := fmt.Fprintf(a.errOut, "Warning: deleting OIDC provider %s (%s) also deletes %d %s using its issuer, along with their exchanged credentials:\n", provider.Name, provider.Issuer, len(affected), noun); err != nil {
+					return err
+				}
+				for _, policy := range affected {
+					if _, err := fmt.Fprintf(a.errOut, "  - %s (%s)\n", policy.Name, policy.ID); err != nil {
+						return err
+					}
+				}
 			}
 			if !yes {
 				answer, err := a.readLine(cmd.Context(), fmt.Sprintf("Delete OIDC provider %s (%s)? [y/N] ", provider.Name, provider.Issuer))

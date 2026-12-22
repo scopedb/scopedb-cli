@@ -111,10 +111,15 @@ func TestOIDCProviderDeleteConfirmation(t *testing.T) {
 	providers := []controlplane.WorkloadIdentityProvider{
 		{Name: "Raft", Issuer: issuer, Audiences: []string{"scopedb"}, Custom: true},
 	}
-	t.Run("accept", func(t *testing.T) {
+	t.Run("accept warns about trust policies", func(t *testing.T) {
 		fake, store := setupCLITest(t)
 		fake.Workspaces = []controlplane.Workspace{workspaceFixture("ws-1", "Shared")}
 		fake.WorkloadIdentityProviders = append([]controlplane.WorkloadIdentityProvider(nil), providers...)
+		fake.WorkloadIdentityPolicies = []controlplane.WorkloadIdentityPolicy{
+			{ID: "wli-2", Name: "writer", Issuer: issuer},
+			{ID: "wli-1", Name: "reader", Issuer: issuer},
+			{ID: "wli-3", Name: "other", Issuer: "https://other.example.com"},
+		}
 		saveStoredLogin(t, store, fake.URL, "ws-1")
 
 		out, diagnostics, err := runCommandWith(t, Dependencies{
@@ -123,6 +128,8 @@ func TestOIDCProviderDeleteConfirmation(t *testing.T) {
 		}, "--control-url", fake.URL, "oidc", "provider", "delete", issuer)
 		require.NoError(t, err)
 		require.Equal(t, "Deleted OIDC provider Raft (https://issuer.example.com).\n", out)
+		require.Contains(t, diagnostics, "Warning: deleting OIDC provider Raft (https://issuer.example.com) also deletes 2 trust policies using its issuer, along with their exchanged credentials:\n  - reader (wli-1)\n  - writer (wli-2)\n")
+		require.NotContains(t, diagnostics, "other")
 		require.Contains(t, diagnostics, "Delete OIDC provider Raft (https://issuer.example.com)? [y/N] ")
 		require.Len(t, fake.WorkloadIdentityProviderDeleteBodies, 1)
 		wire := bodyWire(t, fake.WorkloadIdentityProviderDeleteBodies[0])
@@ -134,6 +141,7 @@ func TestOIDCProviderDeleteConfirmation(t *testing.T) {
 		fake, store := setupCLITest(t)
 		fake.Workspaces = []controlplane.Workspace{workspaceFixture("ws-1", "Shared")}
 		fake.WorkloadIdentityProviders = append([]controlplane.WorkloadIdentityProvider(nil), providers...)
+		fake.WorkloadIdentityPolicies = []controlplane.WorkloadIdentityPolicy{{ID: "wli-1", Name: "reader", Issuer: issuer}}
 		saveStoredLogin(t, store, fake.URL, "ws-1")
 
 		out, diagnostics, err := runCommandWith(t, Dependencies{
@@ -142,6 +150,24 @@ func TestOIDCProviderDeleteConfirmation(t *testing.T) {
 		}, "--control-url", fake.URL, "oidc", "provider", "delete", issuer)
 		require.NoError(t, err)
 		require.Equal(t, "Cancelled.\n", out)
+		require.Contains(t, diagnostics, "Warning: deleting OIDC provider Raft (https://issuer.example.com) also deletes 1 trust policy using its issuer, along with their exchanged credentials:\n  - reader (wli-1)\n")
+		require.Contains(t, diagnostics, "Delete OIDC provider Raft (https://issuer.example.com)? [y/N] ")
+		require.Empty(t, fake.WorkloadIdentityProviderDeleteBodies)
+	})
+
+	t.Run("decline with no trust policies", func(t *testing.T) {
+		fake, store := setupCLITest(t)
+		fake.Workspaces = []controlplane.Workspace{workspaceFixture("ws-1", "Shared")}
+		fake.WorkloadIdentityProviders = append([]controlplane.WorkloadIdentityProvider(nil), providers...)
+		saveStoredLogin(t, store, fake.URL, "ws-1")
+
+		out, diagnostics, err := runCommandWith(t, Dependencies{
+			In:              strings.NewReader("n\n"),
+			IsInputTerminal: func() bool { return true },
+		}, "--control-url", fake.URL, "oidc", "provider", "delete", issuer)
+		require.NoError(t, err)
+		require.Equal(t, "Cancelled.\n", out)
+		require.Contains(t, diagnostics, "Warning: deleting OIDC provider Raft (https://issuer.example.com) also deletes any trust policies that use its issuer, along with their exchanged credentials.\n")
 		require.Contains(t, diagnostics, "Delete OIDC provider Raft (https://issuer.example.com)? [y/N] ")
 		require.Empty(t, fake.WorkloadIdentityProviderDeleteBodies)
 	})
@@ -153,11 +179,12 @@ func TestOIDCProviderDeleteJSONOutput(t *testing.T) {
 		fake, store := setupCLITest(t)
 		fake.Workspaces = []controlplane.Workspace{workspaceFixture("ws-1", "Shared")}
 		fake.WorkloadIdentityProviders = []controlplane.WorkloadIdentityProvider{{Name: "Raft", Issuer: issuer, Custom: true}}
+		fake.WorkloadIdentityPolicies = []controlplane.WorkloadIdentityPolicy{{ID: "wli-1", Name: "reader", Issuer: issuer}}
 		saveStoredLogin(t, store, fake.URL, "ws-1")
 
 		out, diagnostics, err := runCommand(t, "--control-url", fake.URL, "oidc", "provider", "delete", "  "+issuer+"  ", "--yes", "--format", "json")
 		require.NoError(t, err)
-		require.Empty(t, diagnostics)
+		require.Equal(t, "Warning: deleting OIDC provider Raft (https://issuer.example.com) also deletes 1 trust policy using its issuer, along with their exchanged credentials:\n  - reader (wli-1)\n", diagnostics)
 		require.JSONEq(t, `{"issuer":"https://issuer.example.com","name":"Raft","deleted":true}`, out)
 		require.Len(t, fake.WorkloadIdentityProviderDeleteBodies, 1)
 		wire := bodyWire(t, fake.WorkloadIdentityProviderDeleteBodies[0])
