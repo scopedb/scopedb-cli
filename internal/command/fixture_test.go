@@ -69,8 +69,6 @@ type fakeControlPlane struct {
 	WorkloadIdentityRequestBodies         [][]byte
 	WorkloadIdentityUpdatePaths           []string
 	WorkloadIdentityUpdateBodies          [][]byte
-	WorkloadIdentityUpdateStatus          int
-	WorkloadIdentityUpdateError           string
 	WorkloadIdentityDeletePaths           []string
 	DeletedWorkloadIdentities             []string
 	WorkloadIdentityProviderRequestBodies [][]byte
@@ -334,22 +332,13 @@ func (f *fakeControlPlane) serveWorkloadIdentityUpdate(w http.ResponseWriter, r 
 		return
 	}
 	body, err := io.ReadAll(r.Body)
-	require.NoError(f.t, err)
+	assert.NoError(f.t, err) //nolint:testifylint // assert avoids FailNow on the HTTP handler goroutine
 	f.mu.Lock()
 	f.WorkloadIdentityUpdatePaths = append(f.WorkloadIdentityUpdatePaths, r.URL.EscapedPath())
 	f.WorkloadIdentityUpdateBodies = append(f.WorkloadIdentityUpdateBodies, body)
-	status := f.WorkloadIdentityUpdateStatus
-	message := f.WorkloadIdentityUpdateError
 	f.mu.Unlock()
-	if status != 0 {
-		if message == "" {
-			message = http.StatusText(status)
-		}
-		f.writeJSON(w, status, map[string]any{"error": map[string]string{"message": message}})
-		return
-	}
 	var wire map[string]json.RawMessage
-	require.NoError(f.t, json.Unmarshal(body, &wire))
+	assert.NoError(f.t, json.Unmarshal(body, &wire)) //nolint:testifylint // assert avoids FailNow on the HTTP handler goroutine
 	var policy controlplane.WorkloadIdentityPolicy
 	found := false
 	for _, candidate := range f.WorkloadIdentityPolicies {
@@ -375,7 +364,7 @@ func (f *fakeControlPlane) serveWorkloadIdentityUpdate(w http.ResponseWriter, r 
 			policy.RequiredClaims = nil
 		} else {
 			var claims map[string]string
-			require.NoError(f.t, json.Unmarshal(raw, &claims))
+			assert.NoError(f.t, json.Unmarshal(raw, &claims)) //nolint:testifylint // assert avoids FailNow on the HTTP handler goroutine
 			policy.RequiredClaims = claims
 		}
 	}

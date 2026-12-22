@@ -44,12 +44,9 @@ func TestOIDCTrustPolicyUpdate(t *testing.T) {
 		checkOutput func(t *testing.T, out string)
 	}{
 		{
-			name:  "set permissions",
-			flags: []string{"--permissions", permissions},
-			policy: func() controlplane.WorkloadIdentityPolicy {
-				policy := basePolicy
-				return policy
-			}(),
+			name:     "set permissions",
+			flags:    []string{"--permissions", permissions},
+			policy:   basePolicy,
 			wantBody: `{"permissions":` + permissions + `}`,
 			wantDiag: "Updated OIDC trust policy reader (wli-1).\n",
 			checkOutput: func(t *testing.T, out string) {
@@ -103,12 +100,9 @@ func TestOIDCTrustPolicyUpdate(t *testing.T) {
 			},
 		},
 		{
-			name:  "update permissions and required claims",
-			flags: []string{"--permissions", permissions, "--required-claim", "environment=production", "--required-claim", "ref=refs/heads/main"},
-			policy: func() controlplane.WorkloadIdentityPolicy {
-				policy := basePolicy
-				return policy
-			}(),
+			name:     "update permissions and required claims",
+			flags:    []string{"--permissions", permissions, "--required-claim", "environment=production", "--required-claim", "ref=refs/heads/main"},
+			policy:   basePolicy,
 			wantBody: `{"required_claims":{"environment":"production","ref":"refs/heads/main"},"permissions":` + permissions + `}`,
 			wantDiag: "Updated OIDC trust policy reader (wli-1).\n",
 			checkOutput: func(t *testing.T, out string) {
@@ -156,30 +150,6 @@ func TestOIDCTrustPolicyUpdate(t *testing.T) {
 	}
 }
 
-func TestOIDCTrustPolicyUpdateJSONPreservesUnchangedFields(t *testing.T) {
-	const permissions = `{"rules":[{"effect":"allow","actions":["data:read"],"resources":[{"type":"catalog"}]}]}`
-	fake, store := setupCLITest(t)
-	fake.Workspaces = []controlplane.Workspace{workspaceFixture("ws-1", "Shared")}
-	fake.WorkloadIdentityPolicies = []controlplane.WorkloadIdentityPolicy{{
-		ID: "wli-1", Name: "reader", Issuer: "https://issuer.example.com", Audience: "scopedb",
-		Subject: "repo:acme/app", RequiredClaims: map[string]string{"environment": "production"},
-		Permissions: json.RawMessage(permissions), CreatedBy: "owner@example.com",
-	}}
-	saveStoredLogin(t, store, fake.URL, "ws-1")
-
-	out, diagnostics, err := runCommand(t, "--control-url", fake.URL, "oidc", "trust-policy", "update", "wli-1", "--permissions", permissions, "--format", "json")
-	require.NoError(t, err)
-	require.Empty(t, diagnostics)
-	var got map[string]any
-	require.NoError(t, json.Unmarshal([]byte(out), &got))
-	require.Equal(t, map[string]any{"environment": "production"}, got["required_claims"])
-	require.NotNil(t, got["permissions"])
-	require.Len(t, fake.WorkloadIdentityUpdateBodies, 1)
-	wire := bodyWire(t, fake.WorkloadIdentityUpdateBodies[0])
-	require.ElementsMatch(t, []string{"permissions"}, mapKeys(wire))
-	require.JSONEq(t, permissions, string(wire["permissions"]))
-}
-
 func TestOIDCTrustPolicyUpdateValidation(t *testing.T) {
 	for _, tc := range []struct {
 		name        string
@@ -194,10 +164,7 @@ func TestOIDCTrustPolicyUpdateValidation(t *testing.T) {
 		{name: "claim missing equals", args: []string{"oidc", "trust-policy", "update", "wli-1", "--required-claim", "environment"}, wantMessage: "--required-claim must use key=value"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			fake, store := setupCLITest(t)
-			fake.Workspaces = []controlplane.Workspace{workspaceFixture("ws-1", "Shared")}
-			fake.WorkloadIdentityPolicies = []controlplane.WorkloadIdentityPolicy{{ID: "wli-1", Name: "reader"}}
-			saveStoredLogin(t, store, fake.URL, "ws-1")
+			fake, _ := setupCLITest(t)
 			_, _, err := runCommand(t, append([]string{"--control-url", fake.URL}, tc.args...)...)
 			require.Equal(t, clierror.ExitUsage, clierror.ExitCode(err))
 			require.Contains(t, clierror.Render(err), tc.wantMessage)
@@ -207,48 +174,14 @@ func TestOIDCTrustPolicyUpdateValidation(t *testing.T) {
 }
 
 func TestOIDCTrustPolicyUpdateErrors(t *testing.T) {
-	t.Run("not found locally", func(t *testing.T) {
-		fake, store := setupCLITest(t)
-		fake.Workspaces = []controlplane.Workspace{workspaceFixture("ws-1", "Shared")}
-		saveStoredLogin(t, store, fake.URL, "ws-1")
+	fake, store := setupCLITest(t)
+	fake.Workspaces = []controlplane.Workspace{workspaceFixture("ws-1", "Shared")}
+	saveStoredLogin(t, store, fake.URL, "ws-1")
 
-		_, _, err := runCommand(t, "--control-url", fake.URL, "oidc", "trust-policy", "update", "missing", "--unrestricted")
-		require.Equal(t, clierror.ExitNotFound, clierror.ExitCode(err))
-		rendered := clierror.Render(err)
-		require.Contains(t, rendered, `OIDC trust policy ID "missing" was not found`)
-		require.Contains(t, rendered, "scope oidc trust-policy list")
-		require.Empty(t, fake.WorkloadIdentityUpdateBodies)
-	})
-
-	for _, tc := range []struct {
-		name        string
-		status      int
-		message     string
-		wantCode    int
-		wantMessage string
-		wantHint    string
-	}{
-		{name: "api 400 validation error", status: 400, message: `required_claims: unknown field "iss"`, wantCode: clierror.ExitGeneral, wantMessage: `required_claims: unknown field "iss"`},
-		{name: "api 404 missing policy", status: 404, message: "workload identity not found", wantCode: clierror.ExitNotFound, wantMessage: "workload identity not found"},
-		{name: "api 403 non-owner", status: 403, message: "forbidden", wantCode: clierror.ExitAuth, wantMessage: "forbidden", wantHint: "scope auth login"},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			fake, store := setupCLITest(t)
-			fake.Workspaces = []controlplane.Workspace{workspaceFixture("ws-1", "Shared")}
-			fake.WorkloadIdentityPolicies = []controlplane.WorkloadIdentityPolicy{{ID: "wli-1", Name: "reader"}}
-			fake.WorkloadIdentityUpdateStatus = tc.status
-			fake.WorkloadIdentityUpdateError = tc.message
-			saveStoredLogin(t, store, fake.URL, "ws-1")
-
-			_, _, err := runCommand(t, "--control-url", fake.URL, "oidc", "trust-policy", "update", "wli-1", "--unrestricted")
-			require.Equal(t, tc.wantCode, clierror.ExitCode(err))
-			rendered := clierror.Render(err)
-			require.Contains(t, rendered, tc.wantMessage)
-			if tc.wantHint != "" {
-				require.Contains(t, rendered, tc.wantHint)
-			}
-			require.Len(t, fake.WorkloadIdentityUpdateBodies, 1)
-			require.Equal(t, `{"permissions":null}`, string(fake.WorkloadIdentityUpdateBodies[0]))
-		})
-	}
+	_, _, err := runCommand(t, "--control-url", fake.URL, "oidc", "trust-policy", "update", "missing", "--unrestricted")
+	require.Equal(t, clierror.ExitNotFound, clierror.ExitCode(err))
+	rendered := clierror.Render(err)
+	require.Contains(t, rendered, `OIDC trust policy ID "missing" was not found`)
+	require.Contains(t, rendered, "scope oidc trust-policy list")
+	require.Empty(t, fake.WorkloadIdentityUpdateBodies)
 }

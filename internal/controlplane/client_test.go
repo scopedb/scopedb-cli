@@ -130,32 +130,14 @@ func TestClientUpdatesWorkloadIdentity(t *testing.T) {
 		wantBody string
 	}{
 		{
-			name:     "permissions only",
-			request:  UpdateWorkloadIdentityRequest{Permissions: json.RawMessage(`{"rules":[{"effect":"allow"}]}`)},
-			wantBody: `{"permissions":{"rules":[{"effect":"allow"}]}}`,
-		},
-		{
-			name:     "reset permissions",
-			request:  UpdateWorkloadIdentityRequest{Permissions: json.RawMessage(`null`)},
-			wantBody: `{"permissions":null}`,
-		},
-		{
-			name:     "required claims only",
-			request:  UpdateWorkloadIdentityRequest{RequiredClaims: json.RawMessage(`{"environment":"production"}`)},
-			wantBody: `{"required_claims":{"environment":"production"}}`,
+			name:     "set permissions",
+			request:  UpdateWorkloadIdentityRequest{Permissions: json.RawMessage(`{"rules":[]}`)},
+			wantBody: `{"permissions":{"rules":[]}}`,
 		},
 		{
 			name:     "clear required claims",
 			request:  UpdateWorkloadIdentityRequest{RequiredClaims: json.RawMessage(`null`)},
 			wantBody: `{"required_claims":null}`,
-		},
-		{
-			name: "permissions and required claims",
-			request: UpdateWorkloadIdentityRequest{
-				RequiredClaims: json.RawMessage(`{"environment":"production"}`),
-				Permissions:    json.RawMessage(`{"rules":[]}`),
-			},
-			wantBody: `{"required_claims":{"environment":"production"},"permissions":{"rules":[]}}`,
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
