@@ -291,6 +291,10 @@ func isTerminal(stream any) bool {
 }
 
 func openURL(target string, getenv func(string) string) error {
+	return openURLWithTimeout(target, getenv, 3*time.Second)
+}
+
+func openURLWithTimeout(target string, getenv func(string) string, launchTimeout time.Duration) error {
 	var command *exec.Cmd
 	switch runtime.GOOS {
 	case "darwin":
@@ -316,7 +320,7 @@ func openURL(target string, getenv func(string) string) error {
 			return fmt.Errorf("open browser: %w", err)
 		}
 		return nil
-	case <-time.After(3 * time.Second):
+	case <-time.After(launchTimeout):
 		return nil
 	}
 }

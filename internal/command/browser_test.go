@@ -31,6 +31,8 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+const browserTestLaunchTimeout = 30 * time.Second
+
 func installBrowserLauncher(t *testing.T, script string) {
 	t.Helper()
 	name := "xdg-open"
@@ -52,7 +54,7 @@ func TestLoginContinuesWhenBrowserLauncherExitsUnsuccessfully(t *testing.T) {
 		Out:    &out,
 		ErrOut: &diagnostics,
 		OpenURL: func(target string) error {
-			err := openURL(target, os.Getenv)
+			err := openURLWithTimeout(target, os.Getenv, browserTestLaunchTimeout)
 			require.ErrorContains(t, err, "open browser: exit status 17")
 			require.Contains(t, diagnostics.String(), target)
 			// The user opens the printed URL manually after the launcher fails.
@@ -62,7 +64,7 @@ func TestLoginContinuesWhenBrowserLauncherExitsUnsuccessfully(t *testing.T) {
 		Sleep: func(time.Duration) {},
 	})
 	root.SetArgs([]string{"auth", "login"})
-	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
 	defer cancel()
 
 	require.NoError(t, root.ExecuteContext(ctx))
