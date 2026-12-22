@@ -161,20 +161,9 @@ func (a *app) newOIDCTrustPolicyGetCommand() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			var policy controlplane.WorkloadIdentityPolicy
-			found := false
-			for _, candidate := range policies {
-				if candidate.ID == value {
-					policy = candidate
-					found = true
-					break
-				}
-			}
-			if !found {
-				return clierror.WithHint(
-					clierror.New(clierror.ExitNotFound, fmt.Sprintf("OIDC trust policy ID %q was not found", value)),
-					"run 'scope oidc trust-policy list' to find the policy ID",
-				)
+			policy, err := resolveOIDCTrustPolicy(policies, value)
+			if err != nil {
+				return err
 			}
 			if format == structuredFormatJSON {
 				return writeJSON(a.out, policy)
@@ -292,20 +281,9 @@ func (a *app) newOIDCTrustPolicyDeleteCommand() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			var policy controlplane.WorkloadIdentityPolicy
-			found := false
-			for _, candidate := range policies {
-				if candidate.ID == value {
-					policy = candidate
-					found = true
-					break
-				}
-			}
-			if !found {
-				return clierror.WithHint(
-					clierror.New(clierror.ExitNotFound, fmt.Sprintf("OIDC trust policy ID %q was not found", value)),
-					"run 'scope oidc trust-policy list' to find the policy ID",
-				)
+			policy, err := resolveOIDCTrustPolicy(policies, value)
+			if err != nil {
+				return err
 			}
 			if !yes {
 				answer, err := a.readLine(cmd.Context(), fmt.Sprintf("Delete OIDC trust policy %s (%s)? [y/N] ", policy.Name, policy.ID))
@@ -345,6 +323,18 @@ type oidcTrustPolicyDeleteResult struct {
 	ID      string `json:"id"`
 	Name    string `json:"name"`
 	Deleted bool   `json:"deleted"`
+}
+
+func resolveOIDCTrustPolicy(policies []controlplane.WorkloadIdentityPolicy, value string) (controlplane.WorkloadIdentityPolicy, error) {
+	for _, candidate := range policies {
+		if candidate.ID == value {
+			return candidate, nil
+		}
+	}
+	return controlplane.WorkloadIdentityPolicy{}, clierror.WithHint(
+		clierror.New(clierror.ExitNotFound, fmt.Sprintf("OIDC trust policy ID %q was not found", value)),
+		"run 'scope oidc trust-policy list' to find the policy ID",
+	)
 }
 
 func parseRequiredClaims(values []string) (map[string]string, error) {
@@ -539,7 +529,7 @@ func (a *app) newOIDCProviderDeleteCommand() *cobra.Command {
 			}
 			if !provider.Custom {
 				return clierror.WithHint(
-					clierror.New(clierror.ExitNotFound, fmt.Sprintf("OIDC provider %q is built in and cannot be deleted", value)),
+					clierror.New(clierror.ExitUsage, fmt.Sprintf("OIDC provider %q is built in and cannot be deleted", value)),
 					"run 'scope oidc provider list' to see custom providers",
 				)
 			}

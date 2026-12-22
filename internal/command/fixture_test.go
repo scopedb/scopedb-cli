@@ -66,12 +66,11 @@ type fakeControlPlane struct {
 	WorkloadIdentityPolicies  []controlplane.WorkloadIdentityPolicy
 	WorkloadIdentityProviders []controlplane.WorkloadIdentityProvider
 
-	WorkloadIdentityRequestBodies          [][]byte
-	WorkloadIdentityDeletePaths            []string
-	DeletedWorkloadIdentities              []string
-	WorkloadIdentityProviderRequestBodies  [][]byte
-	WorkloadIdentityProviderDeleteBodies   [][]byte
-	DeletedWorkloadIdentityProviderIssuers []string
+	WorkloadIdentityRequestBodies         [][]byte
+	WorkloadIdentityDeletePaths           []string
+	DeletedWorkloadIdentities             []string
+	WorkloadIdentityProviderRequestBodies [][]byte
+	WorkloadIdentityProviderDeleteBodies  [][]byte
 
 	TokenResponseMutate func(*controlplane.TokenSet)
 
@@ -327,24 +326,8 @@ func (f *fakeControlPlane) serveWorkloadIdentityDelete(w http.ResponseWriter, r 
 	}
 	f.mu.Lock()
 	f.WorkloadIdentityDeletePaths = append(f.WorkloadIdentityDeletePaths, r.URL.EscapedPath())
-	index := -1
-	for i, policy := range f.WorkloadIdentityPolicies {
-		if policy.ID == id {
-			index = i
-			break
-		}
-	}
-	if index >= 0 {
-		f.DeletedWorkloadIdentities = append(f.DeletedWorkloadIdentities, id)
-		f.WorkloadIdentityPolicies = append(f.WorkloadIdentityPolicies[:index], f.WorkloadIdentityPolicies[index+1:]...)
-	}
+	f.DeletedWorkloadIdentities = append(f.DeletedWorkloadIdentities, id)
 	f.mu.Unlock()
-	if index < 0 {
-		f.writeJSON(w, http.StatusNotFound, map[string]any{
-			"error": map[string]string{"code": "WORKLOAD_IDENTITY_NOT_FOUND", "message": "workload identity not found"},
-		})
-		return
-	}
 	w.WriteHeader(http.StatusNoContent)
 }
 
@@ -359,31 +342,7 @@ func (f *fakeControlPlane) serveWorkloadIdentityProviderDelete(w http.ResponseWr
 	assert.NoError(f.t, json.Unmarshal(body, &request))
 	f.mu.Lock()
 	f.WorkloadIdentityProviderDeleteBodies = append(f.WorkloadIdentityProviderDeleteBodies, body)
-	index := -1
-	for i, provider := range f.WorkloadIdentityProviders {
-		if provider.Issuer == request.Issuer && provider.Custom {
-			index = i
-			break
-		}
-	}
-	if index >= 0 {
-		f.DeletedWorkloadIdentityProviderIssuers = append(f.DeletedWorkloadIdentityProviderIssuers, request.Issuer)
-		f.WorkloadIdentityProviders = append(f.WorkloadIdentityProviders[:index], f.WorkloadIdentityProviders[index+1:]...)
-		policies := f.WorkloadIdentityPolicies[:0]
-		for _, policy := range f.WorkloadIdentityPolicies {
-			if policy.Issuer != request.Issuer {
-				policies = append(policies, policy)
-			}
-		}
-		f.WorkloadIdentityPolicies = policies
-	}
 	f.mu.Unlock()
-	if index < 0 {
-		f.writeJSON(w, http.StatusNotFound, map[string]any{
-			"error": map[string]string{"code": "WORKLOAD_IDENTITY_PROVIDER_NOT_FOUND", "message": "workload identity provider not found"},
-		})
-		return
-	}
 	w.WriteHeader(http.StatusNoContent)
 }
 

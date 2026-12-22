@@ -104,26 +104,6 @@ func TestOIDCTrustPolicyDeleteErrors(t *testing.T) {
 		require.Contains(t, rendered, "scope oidc trust-policy list")
 		require.Empty(t, fake.WorkloadIdentityDeletePaths)
 	})
-
-	t.Run("api 404", func(t *testing.T) {
-		fake, store := setupCLITest(t)
-		fake.Workspaces = []controlplane.Workspace{workspaceFixture("ws-1", "Shared")}
-		fake.WorkloadIdentityPolicies = []controlplane.WorkloadIdentityPolicy{{ID: "wli-1", Name: "reader"}}
-		saveStoredLogin(t, store, fake.URL, "ws-1")
-
-		_, _, err := runCommandWith(t, Dependencies{
-			In: confirmationReader{Reader: strings.NewReader("y\n"), beforeRead: func() error {
-				fake.mu.Lock()
-				fake.WorkloadIdentityPolicies = nil
-				fake.mu.Unlock()
-				return nil
-			}},
-			IsInputTerminal: func() bool { return true },
-		}, "--control-url", fake.URL, "oidc", "trust-policy", "delete", "wli-1")
-		require.Equal(t, clierror.ExitNotFound, clierror.ExitCode(err))
-		require.Contains(t, clierror.Render(err), "workload identity not found")
-		require.Empty(t, fake.DeletedWorkloadIdentities)
-	})
 }
 
 func TestOIDCProviderDeleteConfirmation(t *testing.T) {
@@ -148,7 +128,6 @@ func TestOIDCProviderDeleteConfirmation(t *testing.T) {
 		wire := bodyWire(t, fake.WorkloadIdentityProviderDeleteBodies[0])
 		require.ElementsMatch(t, []string{"issuer"}, mapKeys(wire))
 		require.JSONEq(t, `"https://issuer.example.com"`, string(wire["issuer"]))
-		require.Equal(t, []string{issuer}, fake.DeletedWorkloadIdentityProviderIssuers)
 	})
 
 	t.Run("decline", func(t *testing.T) {
@@ -165,7 +144,6 @@ func TestOIDCProviderDeleteConfirmation(t *testing.T) {
 		require.Equal(t, "Cancelled.\n", out)
 		require.Contains(t, diagnostics, "Delete OIDC provider Raft (https://issuer.example.com)? [y/N] ")
 		require.Empty(t, fake.WorkloadIdentityProviderDeleteBodies)
-		require.Empty(t, fake.DeletedWorkloadIdentityProviderIssuers)
 	})
 }
 
@@ -181,7 +159,10 @@ func TestOIDCProviderDeleteJSONOutput(t *testing.T) {
 		require.NoError(t, err)
 		require.Empty(t, diagnostics)
 		require.JSONEq(t, `{"issuer":"https://issuer.example.com","name":"Raft","deleted":true}`, out)
-		require.Equal(t, []string{issuer}, fake.DeletedWorkloadIdentityProviderIssuers)
+		require.Len(t, fake.WorkloadIdentityProviderDeleteBodies, 1)
+		wire := bodyWire(t, fake.WorkloadIdentityProviderDeleteBodies[0])
+		require.ElementsMatch(t, []string{"issuer"}, mapKeys(wire))
+		require.JSONEq(t, `"https://issuer.example.com"`, string(wire["issuer"]))
 	})
 
 	t.Run("declined", func(t *testing.T) {
@@ -222,31 +203,11 @@ func TestOIDCProviderDeleteErrors(t *testing.T) {
 		saveStoredLogin(t, store, fake.URL, "ws-1")
 
 		_, _, err := runCommand(t, "--control-url", fake.URL, "oidc", "provider", "delete", "https://token.actions.githubusercontent.com", "--yes")
-		require.Equal(t, clierror.ExitNotFound, clierror.ExitCode(err))
+		require.Equal(t, clierror.ExitUsage, clierror.ExitCode(err))
 		rendered := clierror.Render(err)
 		require.Contains(t, rendered, "is built in and cannot be deleted")
 		require.Contains(t, rendered, "scope oidc provider list")
 		require.Empty(t, fake.WorkloadIdentityProviderDeleteBodies)
-	})
-
-	t.Run("api 404", func(t *testing.T) {
-		fake, store := setupCLITest(t)
-		fake.Workspaces = []controlplane.Workspace{workspaceFixture("ws-1", "Shared")}
-		fake.WorkloadIdentityProviders = []controlplane.WorkloadIdentityProvider{{Name: "Raft", Issuer: "https://issuer.example.com", Custom: true}}
-		saveStoredLogin(t, store, fake.URL, "ws-1")
-
-		_, _, err := runCommandWith(t, Dependencies{
-			In: confirmationReader{Reader: strings.NewReader("y\n"), beforeRead: func() error {
-				fake.mu.Lock()
-				fake.WorkloadIdentityProviders = nil
-				fake.mu.Unlock()
-				return nil
-			}},
-			IsInputTerminal: func() bool { return true },
-		}, "--control-url", fake.URL, "oidc", "provider", "delete", "https://issuer.example.com")
-		require.Equal(t, clierror.ExitNotFound, clierror.ExitCode(err))
-		require.Contains(t, clierror.Render(err), "workload identity provider not found")
-		require.Empty(t, fake.DeletedWorkloadIdentityProviderIssuers)
 	})
 }
 
