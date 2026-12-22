@@ -102,11 +102,11 @@ Outside GitHub Actions, arrange for `SCOPEDB_WORKSPACE_ID` and `SCOPEDB_OIDC_TOK
 
 ## Inspect OIDC trust policies
 
-Workspace owners can inspect the workspace's OpenID Connect trust policies and providers with `scope oidc trust-policy list`, `scope oidc trust-policy get <id-or-name>`, and `scope oidc provider list`. These commands require a workspace owner login; other workspace members receive an authorization error. The API calls these resources workload identities and workload identity providers.
+Workspace owners can inspect the workspace's OpenID Connect trust policies and providers with `scope oidc trust-policy list`, `scope oidc trust-policy get <id>`, and `scope oidc provider list`. These commands require a workspace owner login; other workspace members receive an authorization error. The API calls these resources workload identities and workload identity providers.
 
 `scope oidc trust-policy list` shows each policy's name, ID, issuer, subject, permissions summary, and last exchange time. The `PERMISSIONS` summary uses the same values as `scope api-key list`: `unrestricted` when no policy is set, `deny all` for an empty `rules` array, a rule count such as `1 rule` or `2 rules`, or `invalid` for a value that cannot be parsed. When any listed policy is restricted or has an invalid value, an interactive terminal also prints a one-line hint to stderr pointing to `scope oidc trust-policy get <id>` and `--format json`.
 
-`scope oidc trust-policy get <id-or-name>` shows one policy's metadata and full permissions JSON, or `unrestricted` when no policy is set; legacy or invalid policy values are printed as stored. Like `scope api-key get`, it resolves an exact ID first and otherwise a unique name, and `--format json` prints the same single object as one entry of `scope oidc trust-policy list --format json`.
+`scope oidc trust-policy get <id>` shows one policy's metadata and full permissions JSON, or `unrestricted` when no policy is set; legacy or invalid policy values are printed as stored. It requires an ID from `scope oidc trust-policy list`; names are not accepted. `--format json` prints the same single object as one entry of `scope oidc trust-policy list --format json`.
 
 `scope oidc provider list` shows each provider's name, issuer, audiences, and whether it is `built-in` or `custom`. `--format json` returns the API fields unchanged for trust policy and provider listings and for a single trust policy.
 

@@ -21,6 +21,7 @@ import (
 	"time"
 
 	"github.com/jedib0t/go-pretty/v6/table"
+	"github.com/scopedb/scopedb-cli/internal/clierror"
 	"github.com/scopedb/scopedb-cli/internal/controlplane"
 	"github.com/scopedb/scopedb-cli/internal/output"
 	"github.com/spf13/cobra"
@@ -125,9 +126,9 @@ func (a *app) newOIDCTrustPolicyListCommand() *cobra.Command {
 func (a *app) newOIDCTrustPolicyGetCommand() *cobra.Command {
 	var format string
 	command := &cobra.Command{
-		Use:   "get <id-or-name>",
+		Use:   "get <id>",
 		Short: "Show an OIDC trust policy and its permissions",
-		Long:  "Show an OpenID Connect trust policy's metadata and full permissions by ID or unique name. These policies are called workload identities in the API.\n\nThe default table prints the policy metadata and its full permissions JSON, or unrestricted when no policy is set. Use '--format json' for the same single object printed by 'scope oidc trust-policy list --format json'. These commands require a workspace owner login.",
+		Long:  "Show an OpenID Connect trust policy's metadata and full permissions by ID. These policies are called workload identities in the API. Run 'scope oidc trust-policy list' to find its ID.\n\nThe default table prints the policy metadata and its full permissions JSON, or unrestricted when no policy is set. Use '--format json' for the same single object printed by 'scope oidc trust-policy list --format json'. These commands require a workspace owner login.",
 		Args:  exactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if err := validateStructuredFormat(format); err != nil {
@@ -135,7 +136,7 @@ func (a *app) newOIDCTrustPolicyGetCommand() *cobra.Command {
 			}
 			value := strings.TrimSpace(args[0])
 			if value == "" {
-				return usageError("OIDC trust policy ID or name must not be empty")
+				return usageError("OIDC trust policy ID must not be empty")
 			}
 			runtime, err := a.runtime(cmd)
 			if err != nil {
@@ -149,12 +150,20 @@ func (a *app) newOIDCTrustPolicyGetCommand() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			policy, err := resolveByIDOrUniqueName(policies, value,
-				func(policy controlplane.WorkloadIdentityPolicy) string { return policy.ID },
-				func(policy controlplane.WorkloadIdentityPolicy) string { return policy.Name },
-				"OIDC trust policy", "scope oidc trust-policy list")
-			if err != nil {
-				return err
+			var policy controlplane.WorkloadIdentityPolicy
+			found := false
+			for _, candidate := range policies {
+				if candidate.ID == value {
+					policy = candidate
+					found = true
+					break
+				}
+			}
+			if !found {
+				return clierror.WithHint(
+					clierror.New(clierror.ExitNotFound, fmt.Sprintf("OIDC trust policy ID %q was not found", value)),
+					"run 'scope oidc trust-policy list' to find the policy ID",
+				)
 			}
 			if format == structuredFormatJSON {
 				return writeJSON(a.out, policy)

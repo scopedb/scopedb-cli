@@ -111,9 +111,9 @@ func TestOIDCTrustPolicyGetReportsNotFound(t *testing.T) {
 	fake.WorkloadIdentityPolicies = []controlplane.WorkloadIdentityPolicy{{ID: "wli-1", Name: "ci"}}
 	saveStoredLogin(t, store, fake.URL, "ws-1")
 
-	out, diagnostics, err := runCommand(t, "--control-url", fake.URL, "oidc", "trust-policy", "get", "missing", "--format", "json")
+	out, diagnostics, err := runCommand(t, "--control-url", fake.URL, "oidc", "trust-policy", "get", "ci", "--format", "json")
 	require.Equal(t, clierror.ExitNotFound, clierror.ExitCode(err))
-	require.Contains(t, clierror.Render(err), "OIDC trust policy was not found")
+	require.Contains(t, clierror.Render(err), `OIDC trust policy ID "ci" was not found`)
 	require.Contains(t, clierror.Render(err), "scope oidc trust-policy list")
 	require.Empty(t, out)
 	require.Empty(t, diagnostics)
@@ -136,7 +136,7 @@ func TestOIDCTrustPolicyGetTableOutput(t *testing.T) {
 		}}
 		saveStoredLogin(t, store, fake.URL, "ws-1")
 
-		out, diagnostics, err := runCommand(t, "--control-url", fake.URL, "oidc", "trust-policy", "get", "reader")
+		out, diagnostics, err := runCommand(t, "--control-url", fake.URL, "oidc", "trust-policy", "get", "wli-1")
 		require.NoError(t, err)
 		require.Empty(t, diagnostics)
 		for _, value := range []string{
