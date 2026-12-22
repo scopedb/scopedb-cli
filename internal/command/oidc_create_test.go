@@ -54,7 +54,7 @@ func TestOIDCProviderCreate(t *testing.T) {
 		"--issuer", "https://issuer.example.com", "--format", "json")
 	require.NoError(t, err)
 	require.Empty(t, diagnostics)
-	require.JSONEq(t, `{"name":"raft","issuer":"https://issuer.example.com","audience":"https://oauth.example.com","audiences":["https://oauth.example.com"],"custom":true}`, out)
+	require.JSONEq(t, `{"name":"raft","issuer":"https://issuer.example.com","audiences":["https://oauth.example.com"],"custom":true}`, out)
 	require.Len(t, fake.WorkloadIdentityProviderRequestBodies, 2)
 	wire = bodyWire(t, fake.WorkloadIdentityProviderRequestBodies[1])
 	require.ElementsMatch(t, []string{"name", "issuer"}, mapKeys(wire))

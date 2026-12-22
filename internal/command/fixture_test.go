@@ -271,7 +271,7 @@ func (f *fakeControlPlane) serveWorkloadIdentities(w http.ResponseWriter, r *htt
 		f.mu.Unlock()
 		now := time.Now().UTC()
 		f.writeJSON(w, http.StatusCreated, controlplane.WorkloadIdentityPolicy{
-			ID: "wli-new", WorkspaceID: workspaceID, Name: request.Name, Issuer: request.Issuer,
+			ID: "wli-new", Name: request.Name, Issuer: request.Issuer,
 			Audience: "scopedb", Subject: request.Subject, RequiredClaims: request.RequiredClaims,
 			Permissions: request.Permissions, CreatedBy: "owner@example.com", CreatedAt: now, UpdatedAt: now,
 		})
@@ -300,7 +300,7 @@ func (f *fakeControlPlane) serveWorkloadIdentityProviders(w http.ResponseWriter,
 			audiences = []string{"https://oauth.example.com"}
 		}
 		f.writeJSON(w, http.StatusCreated, controlplane.WorkloadIdentityProvider{
-			Name: request.Name, Issuer: request.Issuer, Audience: audiences[0], Audiences: audiences, Custom: true,
+			Name: request.Name, Issuer: request.Issuer, Audiences: audiences, Custom: true,
 		})
 	default:
 		f.t.Errorf("unexpected workload identity provider method: %s %s", r.Method, r.URL.Path)
