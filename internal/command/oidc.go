@@ -359,7 +359,7 @@ func (a *app) newOIDCProviderCreateCommand() *cobra.Command {
 		Use:     "create <name>",
 		Short:   "Register a custom OIDC provider in the current workspace",
 		Long:    "Register a custom OpenID Connect provider for the current workspace. These providers are called workload identity providers in the API. ScopeDB fetches and validates the issuer's OpenID configuration before saving the provider, so the issuer must serve a matching discovery document.\n\nPass --audience one or more times to accept tokens with those audiences; omit it to use the control-plane OAuth issuer as the default audience. Use '--format json' to print the API object. These commands require a workspace owner login.",
-		Example: "  scope oidc provider create raft --issuer https://api.raft.build/oidc/xyz-team --audience scopedb",
+		Example: "  scope oidc provider create raft --issuer https://api.raft.build/oidc/acme-team --audience scopedb",
 		Args:    exactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if err := validateStructuredFormat(format); err != nil {

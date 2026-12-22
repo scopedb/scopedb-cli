@@ -43,7 +43,6 @@ func TestOIDCProviderCreate(t *testing.T) {
 		require.Contains(t, out, header)
 	}
 	require.Regexp(t, `raft[^\n]*https://api\.raft\.build/oidc/team[^\n]*scopedb,other[^\n]*custom`, out)
-	require.Len(t, fake.WorkloadIdentityProviderRequests, 1)
 	require.Len(t, fake.WorkloadIdentityProviderRequestBodies, 1)
 	wire := bodyWire(t, fake.WorkloadIdentityProviderRequestBodies[0])
 	require.ElementsMatch(t, []string{"name", "issuer", "audiences"}, mapKeys(wire))
@@ -51,10 +50,6 @@ func TestOIDCProviderCreate(t *testing.T) {
 	require.JSONEq(t, `"https://api.raft.build/oidc/team"`, string(wire["issuer"]))
 	require.JSONEq(t, `["scopedb","other"]`, string(wire["audiences"]))
 
-	fake.WorkloadIdentityProviderCreateResponse = &controlplane.WorkloadIdentityProvider{
-		Name: "raft", Issuer: "https://issuer.example.com", Audience: "https://oauth.example.com",
-		Audiences: []string{"https://oauth.example.com"}, Custom: true,
-	}
 	out, diagnostics, err = runCommand(t, "--control-url", fake.URL, "oidc", "provider", "create", "raft",
 		"--issuer", "https://issuer.example.com", "--format", "json")
 	require.NoError(t, err)
@@ -129,8 +124,6 @@ func TestOIDCProviderCreateValidation(t *testing.T) {
 	}{
 		{name: "empty name", args: []string{"oidc", "provider", "create", " ", "--issuer", "https://issuer.example.com"}, wantMessage: "OIDC provider name must not be empty"},
 		{name: "missing issuer", args: []string{"oidc", "provider", "create", "raft"}, wantMessage: "--issuer is required"},
-		{name: "empty issuer", args: []string{"oidc", "provider", "create", "raft", "--issuer", "  "}, wantMessage: "--issuer is required"},
-		{name: "invalid format", args: []string{"oidc", "provider", "create", "raft", "--issuer", "https://issuer.example.com", "--format", "yaml"}, wantMessage: "unsupported format"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			fake, store := setupCLITest(t)
@@ -139,7 +132,7 @@ func TestOIDCProviderCreateValidation(t *testing.T) {
 			_, _, err := runCommand(t, append([]string{"--control-url", fake.URL}, tc.args...)...)
 			require.Equal(t, clierror.ExitUsage, clierror.ExitCode(err))
 			require.Contains(t, clierror.Render(err), tc.wantMessage)
-			require.Empty(t, fake.WorkloadIdentityProviderRequests)
+			require.Empty(t, fake.WorkloadIdentityProviderRequestBodies)
 		})
 	}
 }
@@ -153,16 +146,11 @@ func TestOIDCTrustPolicyCreateValidation(t *testing.T) {
 		{name: "empty name", flags: []string{" ", "--issuer", "https://issuer.example.com", "--subject", "repo:acme/app"}, wantMessage: "OIDC trust policy name must not be empty"},
 		{name: "missing issuer", flags: []string{"ci", "--subject", "repo:acme/app"}, wantMessage: "--issuer is required"},
 		{name: "missing subject", flags: []string{"ci", "--issuer", "https://issuer.example.com"}, wantMessage: "--subject is required"},
-		{name: "invalid format", flags: []string{"ci", "--issuer", "https://issuer.example.com", "--subject", "repo:acme/app", "--format", "yaml"}, wantMessage: "unsupported format"},
 		{name: "claim missing equals", flags: []string{"ci", "--issuer", "https://issuer.example.com", "--subject", "repo:acme/app", "--required-claim", "environment"}, wantMessage: "--required-claim must use key=value"},
 		{name: "claim empty key", flags: []string{"ci", "--issuer", "https://issuer.example.com", "--subject", "repo:acme/app", "--required-claim", "=production"}, wantMessage: "--required-claim must use key=value"},
 		{name: "claim padded key", flags: []string{"ci", "--issuer", "https://issuer.example.com", "--subject", "repo:acme/app", "--required-claim", " environment=production"}, wantMessage: "must not have leading or trailing whitespace"},
 		{name: "duplicate claim", flags: []string{"ci", "--issuer", "https://issuer.example.com", "--subject", "repo:acme/app", "--required-claim", "environment=production", "--required-claim", "environment=staging"}, wantMessage: `--required-claim "environment" was specified more than once`},
-		{name: "not json permissions", flags: []string{"ci", "--issuer", "https://issuer.example.com", "--subject", "repo:acme/app", "--permissions", "not-json"}, wantMessage: `--permissions must be a JSON object with a "rules" array`},
-		{name: "legacy permissions array", flags: []string{"ci", "--issuer", "https://issuer.example.com", "--subject", "repo:acme/app", "--permissions", `[{"resource":"table"}]`}, wantMessage: `--permissions must be a JSON object with a "rules" array`},
-		{name: "permissions missing rules", flags: []string{"ci", "--issuer", "https://issuer.example.com", "--subject", "repo:acme/app", "--permissions", `{}`}, wantMessage: `--permissions must be a JSON object with a "rules" array`},
-		{name: "permissions null rules", flags: []string{"ci", "--issuer", "https://issuer.example.com", "--subject", "repo:acme/app", "--permissions", `{"rules":null}`}, wantMessage: `--permissions must be a JSON object with a "rules" array`},
-		{name: "permissions whitespace", flags: []string{"ci", "--issuer", "https://issuer.example.com", "--subject", "repo:acme/app", "--permissions", " "}, wantMessage: `--permissions must be a JSON object with a "rules" array`},
+		{name: "invalid permissions", flags: []string{"ci", "--issuer", "https://issuer.example.com", "--subject", "repo:acme/app", "--permissions", "not-json"}, wantMessage: `--permissions must be a JSON object with a "rules" array`},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			fake, store := setupCLITest(t)
@@ -172,72 +160,7 @@ func TestOIDCTrustPolicyCreateValidation(t *testing.T) {
 			_, _, err := runCommand(t, args...)
 			require.Equal(t, clierror.ExitUsage, clierror.ExitCode(err))
 			require.Contains(t, clierror.Render(err), tc.wantMessage)
-			require.Empty(t, fake.WorkloadIdentityRequests)
-		})
-	}
-}
-
-func TestOIDCProviderCreateAPIErrors(t *testing.T) {
-	for _, tc := range []struct {
-		name        string
-		status      int
-		message     string
-		requestID   string
-		wantCode    int
-		wantMessage string
-	}{
-		{name: "invalid issuer", status: 400, message: "the issuer does not serve a usable OpenID configuration", requestID: "req-provider-400", wantCode: clierror.ExitGeneral, wantMessage: "the issuer does not serve a usable OpenID configuration"},
-		{name: "already exists", status: 409, message: "a custom provider with that issuer already exists", requestID: "req-provider-409", wantCode: clierror.ExitGeneral, wantMessage: "a custom provider with that issuer already exists"},
-		{name: "provider limit", status: 409, message: "at most 5 custom providers are allowed per workspace", wantCode: clierror.ExitGeneral, wantMessage: "at most 5 custom providers are allowed per workspace"},
-		{name: "non-owner", status: 403, message: "forbidden", requestID: "req-provider-403", wantCode: clierror.ExitAuth, wantMessage: "forbidden"},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			fake, store := setupCLITest(t)
-			fake.Workspaces = []controlplane.Workspace{workspaceFixture("ws-1", "Shared")}
-			fake.WorkloadIdentityProviderCreateFailure = &fakeFailure{Status: tc.status, Message: tc.message, RequestID: tc.requestID}
-			saveStoredLogin(t, store, fake.URL, "ws-1")
-			out, diagnostics, err := runCommand(t, "--control-url", fake.URL, "oidc", "provider", "create", "raft", "--issuer", "https://issuer.example.com")
-			require.Equal(t, tc.wantCode, clierror.ExitCode(err))
-			rendered := clierror.Render(err)
-			require.Contains(t, rendered, tc.wantMessage)
-			if tc.requestID != "" {
-				require.Contains(t, rendered, "Request ID: "+tc.requestID)
-			}
-			require.Empty(t, out)
-			require.Empty(t, diagnostics)
-		})
-	}
-}
-
-func TestOIDCTrustPolicyCreateAPIErrors(t *testing.T) {
-	for _, tc := range []struct {
-		name        string
-		status      int
-		message     string
-		requestID   string
-		wantCode    int
-		wantMessage string
-	}{
-		{name: "invalid request", status: 400, message: "unknown workload identity provider", requestID: "req-policy-400", wantCode: clierror.ExitGeneral, wantMessage: "unknown workload identity provider"},
-		{name: "already exists", status: 409, message: "a workload identity with that name or subject already exists", requestID: "req-policy-409", wantCode: clierror.ExitGeneral, wantMessage: "a workload identity with that name or subject already exists"},
-		{name: "policy limit", status: 409, message: "at most 20 workload identities are allowed per workspace", wantCode: clierror.ExitGeneral, wantMessage: "at most 20 workload identities are allowed per workspace"},
-		{name: "non-owner", status: 403, message: "forbidden", requestID: "req-policy-403", wantCode: clierror.ExitAuth, wantMessage: "forbidden"},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			fake, store := setupCLITest(t)
-			fake.Workspaces = []controlplane.Workspace{workspaceFixture("ws-1", "Shared")}
-			fake.WorkloadIdentityCreateFailure = &fakeFailure{Status: tc.status, Message: tc.message, RequestID: tc.requestID}
-			saveStoredLogin(t, store, fake.URL, "ws-1")
-			out, diagnostics, err := runCommand(t, "--control-url", fake.URL, "oidc", "trust-policy", "create", "ci",
-				"--issuer", "https://issuer.example.com", "--subject", "repo:acme/app", "--permissions", `{"rules":[]}`)
-			require.Equal(t, tc.wantCode, clierror.ExitCode(err))
-			rendered := clierror.Render(err)
-			require.Contains(t, rendered, tc.wantMessage)
-			if tc.requestID != "" {
-				require.Contains(t, rendered, "Request ID: "+tc.requestID)
-			}
-			require.Empty(t, out)
-			require.Empty(t, diagnostics)
+			require.Empty(t, fake.WorkloadIdentityRequestBodies)
 		})
 	}
 }

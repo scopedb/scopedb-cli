@@ -107,7 +107,7 @@ Workspace owners can create and inspect the workspace's OpenID Connect trust pol
 Create a provider before a trust policy that uses its issuer. Built-in providers such as GitHub Actions are always available; to trust another issuer, register a custom provider first:
 
 ```sh
-scope oidc provider create raft --issuer https://api.raft.build/oidc/xyz-team --audience scopedb
+scope oidc provider create raft --issuer https://api.raft.build/oidc/acme-team --audience scopedb
 scope oidc provider list
 ```
 
