@@ -65,7 +65,14 @@ type fakeControlPlane struct {
 	RevokedAPIKeys            []string
 	WorkloadIdentityPolicies  []controlplane.WorkloadIdentityPolicy
 	WorkloadIdentityProviders []controlplane.WorkloadIdentityProvider
-	TokenResponseMutate       func(*controlplane.TokenSet)
+
+	WorkloadIdentityRequestBodies         [][]byte
+	WorkloadIdentityDeletePaths           []string
+	DeletedWorkloadIdentities             []string
+	WorkloadIdentityProviderRequestBodies [][]byte
+	WorkloadIdentityProviderDeleteBodies  [][]byte
+
+	TokenResponseMutate func(*controlplane.TokenSet)
 
 	OIDCExchange       controlplane.OIDCExchangeResponse
 	OIDCExchangeStatus int
@@ -205,6 +212,14 @@ func (f *fakeControlPlane) serveWorkspace(w http.ResponseWriter, r *http.Request
 		f.serveWorkloadIdentityProviders(w, r)
 		return
 	}
+	if len(parts) == 2 && parts[1] == "workload-identities/providers/delete" {
+		f.serveWorkloadIdentityProviderDelete(w, r)
+		return
+	}
+	if len(parts) == 2 && strings.HasPrefix(parts[1], "workload-identities/") {
+		f.serveWorkloadIdentityDelete(w, r, strings.TrimPrefix(parts[1], "workload-identities/"))
+		return
+	}
 	if len(parts) == 2 && strings.HasPrefix(parts[1], "api-keys/") {
 		if !assert.Equal(f.t, http.MethodDelete, r.Method) {
 			w.WriteHeader(http.StatusMethodNotAllowed)
@@ -252,23 +267,83 @@ func (f *fakeControlPlane) serveAPIKeys(w http.ResponseWriter, r *http.Request) 
 }
 
 func (f *fakeControlPlane) serveWorkloadIdentities(w http.ResponseWriter, r *http.Request) {
-	if !assert.Equal(f.t, http.MethodGet, r.Method) {
+	switch r.Method {
+	case http.MethodGet:
+		policies := make([]controlplane.WorkloadIdentityPolicy, len(f.WorkloadIdentityPolicies))
+		copy(policies, f.WorkloadIdentityPolicies)
+		f.writeJSON(w, http.StatusOK, policies)
+	case http.MethodPost:
+		body, err := io.ReadAll(r.Body)
+		assert.NoError(f.t, err)
+		var request controlplane.CreateWorkloadIdentityRequest
+		assert.NoError(f.t, json.Unmarshal(body, &request))
+		f.mu.Lock()
+		f.WorkloadIdentityRequestBodies = append(f.WorkloadIdentityRequestBodies, body)
+		f.mu.Unlock()
+		now := time.Now().UTC()
+		f.writeJSON(w, http.StatusCreated, controlplane.WorkloadIdentityPolicy{
+			ID: "wli-new", Name: request.Name, Issuer: request.Issuer,
+			Audience: "scopedb", Subject: request.Subject, RequiredClaims: request.RequiredClaims,
+			Permissions: request.Permissions, CreatedBy: "owner@example.com", CreatedAt: now, UpdatedAt: now,
+		})
+	default:
+		f.t.Errorf("unexpected workload identity method: %s %s", r.Method, r.URL.Path)
 		w.WriteHeader(http.StatusMethodNotAllowed)
-		return
 	}
-	policies := make([]controlplane.WorkloadIdentityPolicy, len(f.WorkloadIdentityPolicies))
-	copy(policies, f.WorkloadIdentityPolicies)
-	f.writeJSON(w, http.StatusOK, policies)
 }
 
 func (f *fakeControlPlane) serveWorkloadIdentityProviders(w http.ResponseWriter, r *http.Request) {
-	if !assert.Equal(f.t, http.MethodGet, r.Method) {
+	switch r.Method {
+	case http.MethodGet:
+		providers := make([]controlplane.WorkloadIdentityProvider, len(f.WorkloadIdentityProviders))
+		copy(providers, f.WorkloadIdentityProviders)
+		f.writeJSON(w, http.StatusOK, providers)
+	case http.MethodPost:
+		body, err := io.ReadAll(r.Body)
+		assert.NoError(f.t, err)
+		var request controlplane.CreateWorkloadIdentityProviderRequest
+		assert.NoError(f.t, json.Unmarshal(body, &request))
+		f.mu.Lock()
+		f.WorkloadIdentityProviderRequestBodies = append(f.WorkloadIdentityProviderRequestBodies, body)
+		f.mu.Unlock()
+		audiences := request.Audiences
+		if len(audiences) == 0 {
+			audiences = []string{"https://oauth.example.com"}
+		}
+		f.writeJSON(w, http.StatusCreated, controlplane.WorkloadIdentityProvider{
+			Name: request.Name, Issuer: request.Issuer, Audiences: audiences, Custom: true,
+		})
+	default:
+		f.t.Errorf("unexpected workload identity provider method: %s %s", r.Method, r.URL.Path)
+		w.WriteHeader(http.StatusMethodNotAllowed)
+	}
+}
+
+func (f *fakeControlPlane) serveWorkloadIdentityDelete(w http.ResponseWriter, r *http.Request, id string) {
+	if !assert.Equal(f.t, http.MethodDelete, r.Method) {
 		w.WriteHeader(http.StatusMethodNotAllowed)
 		return
 	}
-	providers := make([]controlplane.WorkloadIdentityProvider, len(f.WorkloadIdentityProviders))
-	copy(providers, f.WorkloadIdentityProviders)
-	f.writeJSON(w, http.StatusOK, providers)
+	f.mu.Lock()
+	f.WorkloadIdentityDeletePaths = append(f.WorkloadIdentityDeletePaths, r.URL.EscapedPath())
+	f.DeletedWorkloadIdentities = append(f.DeletedWorkloadIdentities, id)
+	f.mu.Unlock()
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (f *fakeControlPlane) serveWorkloadIdentityProviderDelete(w http.ResponseWriter, r *http.Request) {
+	if !assert.Equal(f.t, http.MethodPost, r.Method) {
+		w.WriteHeader(http.StatusMethodNotAllowed)
+		return
+	}
+	body, err := io.ReadAll(r.Body)
+	assert.NoError(f.t, err)
+	var request controlplane.DeleteWorkloadIdentityProviderRequest
+	assert.NoError(f.t, json.Unmarshal(body, &request))
+	f.mu.Lock()
+	f.WorkloadIdentityProviderDeleteBodies = append(f.WorkloadIdentityProviderDeleteBodies, body)
+	f.mu.Unlock()
+	w.WriteHeader(http.StatusNoContent)
 }
 
 func (f *fakeControlPlane) serveToken(w http.ResponseWriter, r *http.Request) {
