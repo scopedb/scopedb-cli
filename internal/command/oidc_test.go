@@ -41,7 +41,6 @@ func oidcExchangeFixture() controlplane.OIDCExchangeResponse {
 	return controlplane.OIDCExchangeResponse{
 		AccessToken: "oidc-key",
 		TokenType:   "Bearer",
-		ExpiresIn:   1800,
 		ExpiresAt:   time.Now().Add(30 * time.Minute).UTC(),
 		WorkspaceID: "ws-1",
 		Endpoint:    "https://data.example.com",

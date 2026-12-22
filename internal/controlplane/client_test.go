@@ -78,7 +78,6 @@ func TestClientExchangesOIDCToken(t *testing.T) {
 	require.Equal(t, OIDCExchangeResponse{
 		AccessToken: "sk_exchange",
 		TokenType:   "Bearer",
-		ExpiresIn:   1800,
 		ExpiresAt:   time.Date(2026, 11, 5, 12, 30, 0, 0, time.UTC),
 		WorkspaceID: "ws-1",
 		Endpoint:    "https://ws-1.data.example.com",

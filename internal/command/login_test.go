@@ -654,7 +654,7 @@ func TestLoginReauthenticatesAndRevokesPreviousGrant(t *testing.T) {
 				inputTerminal: true,
 				errorTerminal: true,
 				openURL: func(target string) error {
-					fake.User = controlplane.User{ID: "user-2", Email: "other@example.com", Status: "active"}
+					fake.User = controlplane.User{Email: "other@example.com", Status: "active"}
 					fake.Workspaces = []controlplane.Workspace{workspaceFixture("ws-2", "Beta")}
 					return fake.authorizationURL(t)(target)
 				},

@@ -121,15 +121,15 @@ func TestLoopbackRendersCallbackOutcome(t *testing.T) {
 			require.NoError(t, err)
 			t.Cleanup(func() { _ = listener.Close() })
 
+			description := "<script>alert('private-description')</script>"
 			tt.callback.State = "private-state"
 			tt.callback.Issuer = "https://private-issuer.example.com"
-			tt.callback.ErrorDescription = "<script>alert('private-description')</script>"
 			query := url.Values{
 				"code":              {tt.callback.Code},
 				"state":             {tt.callback.State},
 				"iss":               {tt.callback.Issuer},
 				"error":             {tt.callback.Error},
-				"error_description": {tt.callback.ErrorDescription},
+				"error_description": {description},
 			}
 			response, err := http.Get(listener.RedirectURI() + "?" + query.Encode())
 			require.NoError(t, err)

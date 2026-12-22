@@ -225,7 +225,7 @@ func TestDoctorReportsRejectedOIDCExchange(t *testing.T) {
 	fake.OIDCExchangeStatus = http.StatusUnauthorized
 	fake.OIDCRequestID = "oidc-request"
 	fake.OIDCExchange = controlplane.OIDCExchangeResponse{
-		AccessToken: "oidc-key", TokenType: "Bearer", ExpiresIn: 1800,
+		AccessToken: "oidc-key", TokenType: "Bearer",
 		ExpiresAt:   time.Now().Add(30 * time.Minute).UTC(),
 		WorkspaceID: "ws-1", Endpoint: "https://data.example.com",
 	}
