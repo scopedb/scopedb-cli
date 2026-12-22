@@ -102,7 +102,7 @@ Outside GitHub Actions, arrange for `SCOPEDB_WORKSPACE_ID` and `SCOPEDB_OIDC_TOK
 
 ## Manage OIDC trust policies
 
-Workspace owners can create and inspect the workspace's OpenID Connect trust policies and providers with `scope oidc provider create`, `scope oidc provider list`, `scope oidc trust-policy create`, `scope oidc trust-policy list`, and `scope oidc trust-policy get <id>`. These commands require a workspace owner login; other workspace members receive an authorization error. The API calls these resources workload identities and workload identity providers.
+Workspace owners can create, inspect, and delete the workspace's OpenID Connect trust policies and providers with `scope oidc provider create`, `scope oidc provider list`, `scope oidc provider delete`, `scope oidc trust-policy create`, `scope oidc trust-policy list`, `scope oidc trust-policy get <id>`, and `scope oidc trust-policy delete <id>`. These commands require a workspace owner login; other workspace members receive an authorization error. The API calls these resources workload identities and workload identity providers.
 
 Create a provider before a trust policy that uses its issuer. Built-in providers such as GitHub Actions are always available; to trust another issuer, register a custom provider first:
 
@@ -127,6 +127,10 @@ The issuer must match a built-in provider or a custom provider already registere
 `scope oidc trust-policy get <id>` shows one policy's metadata and full permissions JSON, or `unrestricted` when no policy is set; legacy or invalid policy values are printed as stored. It requires an ID from `scope oidc trust-policy list`; names are not accepted. `--format json` prints the same single object as one entry of `scope oidc trust-policy list --format json`.
 
 `scope oidc provider list` shows each provider's name, issuer, audiences, and whether it is `built-in` or `custom`. `--format json` prints the policy or provider objects as JSON for trust policy and provider creations and listings and for a single trust policy.
+
+`scope oidc trust-policy delete <id>` deletes a trust policy by ID; names are not accepted. It resolves the policy first and shows its name and ID in a confirmation prompt that defaults to no. Pass `-y` or `--yes` to skip the prompt, which is required when input is not interactive. Deletion is irreversible and also removes exchanged credentials tied to the policy. On success the command prints a confirmation, or `Cancelled.` when declined; `--format json` reports `id`, `name`, and `deleted` as `true` or `false`. If the ID is not found, run `scope oidc trust-policy list` to find the current policy ID.
+
+`scope oidc provider delete <issuer>` deletes a custom provider by its issuer URL; built-in providers cannot be deleted. It resolves the provider first and shows its name and issuer in the confirmation prompt, with the same `-y`/`--yes` and interactive requirements as `scope oidc trust-policy delete`. Deleting a custom provider is irreversible and also removes trust policies that use its issuer, along with their exchanged credentials. `--format json` reports `issuer`, `name`, and `deleted` as `true` or `false`; run `scope oidc provider list` to see current custom providers and their issuers.
 
 ## Connect an SDK
 

@@ -152,6 +152,10 @@ func (c *Client) CreateWorkloadIdentity(ctx context.Context, token, workspaceID 
 	return response, err
 }
 
+func (c *Client) DeleteWorkloadIdentity(ctx context.Context, token, workspaceID, id string) error {
+	return c.doJSON(ctx, http.MethodDelete, workspacePath(workspaceID)+"/workload-identities/"+url.PathEscape(id), token, nil, nil)
+}
+
 func (c *Client) ListWorkloadIdentityProviders(ctx context.Context, token, workspaceID string) ([]WorkloadIdentityProvider, error) {
 	var response []WorkloadIdentityProvider
 	err := c.doJSON(ctx, http.MethodGet, workspacePath(workspaceID)+"/workload-identities/providers", token, nil, &response)
@@ -165,6 +169,10 @@ func (c *Client) CreateWorkloadIdentityProvider(ctx context.Context, token, work
 	var response WorkloadIdentityProvider
 	err := c.doJSON(ctx, http.MethodPost, workspacePath(workspaceID)+"/workload-identities/providers", token, request, &response)
 	return response, err
+}
+
+func (c *Client) DeleteWorkloadIdentityProvider(ctx context.Context, token, workspaceID string, request DeleteWorkloadIdentityProviderRequest) error {
+	return c.doJSON(ctx, http.MethodPost, workspacePath(workspaceID)+"/workload-identities/providers/delete", token, request, nil)
 }
 
 func (c *Client) Health(ctx context.Context) error {

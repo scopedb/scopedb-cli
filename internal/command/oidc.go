@@ -57,6 +57,7 @@ func (a *app) newOIDCTrustPolicyCommand() *cobra.Command {
 		a.newOIDCTrustPolicyListCommand(),
 		a.newOIDCTrustPolicyGetCommand(),
 		a.newOIDCTrustPolicyCreateCommand(),
+		a.newOIDCTrustPolicyDeleteCommand(),
 	)
 	return command
 }
@@ -71,7 +72,11 @@ func (a *app) newOIDCProviderCommand() *cobra.Command {
 			return cmd.Help()
 		},
 	}
-	command.AddCommand(a.newOIDCProviderListCommand(), a.newOIDCProviderCreateCommand())
+	command.AddCommand(
+		a.newOIDCProviderListCommand(),
+		a.newOIDCProviderCreateCommand(),
+		a.newOIDCProviderDeleteCommand(),
+	)
 	return command
 }
 
@@ -256,6 +261,92 @@ func (a *app) newOIDCTrustPolicyCreateCommand() *cobra.Command {
 	return command
 }
 
+func (a *app) newOIDCTrustPolicyDeleteCommand() *cobra.Command {
+	var yes bool
+	var format string
+	command := &cobra.Command{
+		Use:   "delete <id>",
+		Short: "Delete an OIDC trust policy by ID",
+		Long:  "Delete an OpenID Connect trust policy by ID. These policies are called workload identities in the API. Run 'scope oidc trust-policy list' to find its ID. Deleting a policy is irreversible and also removes exchanged credentials tied to the policy.\n\nThe command prompts for confirmation before deleting. Pass --yes to skip the prompt, which is required when input is not interactive. Use '--format json' to print the result as JSON. These commands require a workspace owner login.",
+		Args:  exactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			if err := validateTextFormat(format); err != nil {
+				return err
+			}
+			value := strings.TrimSpace(args[0])
+			if value == "" {
+				return usageError("OIDC trust policy ID must not be empty")
+			}
+			if !yes && !a.isInputTerminal() {
+				return usageError("--yes is required when input is not interactive")
+			}
+			runtime, err := a.runtime(cmd)
+			if err != nil {
+				return err
+			}
+			state, err := runtime.auth.LoadWorkspaceAccess(cmd.Context())
+			if err != nil {
+				return err
+			}
+			policies, err := runtime.control.ListWorkloadIdentities(cmd.Context(), state.AccessToken, state.WorkspaceID)
+			if err != nil {
+				return err
+			}
+			var policy controlplane.WorkloadIdentityPolicy
+			found := false
+			for _, candidate := range policies {
+				if candidate.ID == value {
+					policy = candidate
+					found = true
+					break
+				}
+			}
+			if !found {
+				return clierror.WithHint(
+					clierror.New(clierror.ExitNotFound, fmt.Sprintf("OIDC trust policy ID %q was not found", value)),
+					"run 'scope oidc trust-policy list' to find the policy ID",
+				)
+			}
+			if !yes {
+				answer, err := a.readLine(cmd.Context(), fmt.Sprintf("Delete OIDC trust policy %s (%s)? [y/N] ", policy.Name, policy.ID))
+				if err != nil {
+					return err
+				}
+				if !strings.EqualFold(answer, "y") && !strings.EqualFold(answer, "yes") {
+					if format == structuredFormatJSON {
+						return writeJSON(a.out, oidcTrustPolicyDeleteResult{ID: policy.ID, Name: policy.Name, Deleted: false})
+					}
+					_, err := fmt.Fprintln(a.out, "Cancelled.")
+					return err
+				}
+				refreshed, err := runtime.auth.LoadAccess(cmd.Context())
+				if err != nil {
+					return err
+				}
+				// Waiting for confirmation may expire the token; keep the confirmed target.
+				state.AccessToken = refreshed.AccessToken
+			}
+			if err := runtime.control.DeleteWorkloadIdentity(cmd.Context(), state.AccessToken, state.WorkspaceID, policy.ID); err != nil {
+				return err
+			}
+			if format == structuredFormatJSON {
+				return writeJSON(a.out, oidcTrustPolicyDeleteResult{ID: policy.ID, Name: policy.Name, Deleted: true})
+			}
+			_, err = fmt.Fprintf(a.out, "Deleted OIDC trust policy %s (%s).\n", policy.Name, policy.ID)
+			return err
+		},
+	}
+	command.Flags().BoolVarP(&yes, "yes", "y", false, "skip confirmation")
+	command.Flags().StringVar(&format, "format", structuredFormatText, "output format: text or json")
+	return command
+}
+
+type oidcTrustPolicyDeleteResult struct {
+	ID      string `json:"id"`
+	Name    string `json:"name"`
+	Deleted bool   `json:"deleted"`
+}
+
 func parseRequiredClaims(values []string) (map[string]string, error) {
 	claims := make(map[string]string, len(values))
 	for _, raw := range values {
@@ -398,6 +489,98 @@ func (a *app) newOIDCProviderCreateCommand() *cobra.Command {
 	command.Flags().StringArrayVar(&audiences, "audience", nil, "accepted token audience; may be repeated")
 	command.Flags().StringVar(&format, "format", structuredFormatTable, "output format: table or json")
 	return command
+}
+
+func (a *app) newOIDCProviderDeleteCommand() *cobra.Command {
+	var yes bool
+	var format string
+	command := &cobra.Command{
+		Use:   "delete <issuer>",
+		Short: "Delete a custom OIDC provider by issuer",
+		Long:  "Delete a custom OpenID Connect provider by its issuer URL. These providers are called workload identity providers in the API. Run 'scope oidc provider list' to find custom provider issuers. Built-in providers cannot be deleted. Deleting a custom provider is irreversible and also removes trust policies that use its issuer, along with their exchanged credentials.\n\nThe command prompts for confirmation before deleting. Pass --yes to skip the prompt, which is required when input is not interactive. Use '--format json' to print the result as JSON. These commands require a workspace owner login.",
+		Args:  exactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			if err := validateTextFormat(format); err != nil {
+				return err
+			}
+			value := strings.TrimSpace(args[0])
+			if value == "" {
+				return usageError("OIDC provider issuer must not be empty")
+			}
+			if !yes && !a.isInputTerminal() {
+				return usageError("--yes is required when input is not interactive")
+			}
+			runtime, err := a.runtime(cmd)
+			if err != nil {
+				return err
+			}
+			state, err := runtime.auth.LoadWorkspaceAccess(cmd.Context())
+			if err != nil {
+				return err
+			}
+			providers, err := runtime.control.ListWorkloadIdentityProviders(cmd.Context(), state.AccessToken, state.WorkspaceID)
+			if err != nil {
+				return err
+			}
+			var provider controlplane.WorkloadIdentityProvider
+			found := false
+			for _, candidate := range providers {
+				if candidate.Issuer == value {
+					provider = candidate
+					found = true
+					break
+				}
+			}
+			if !found {
+				return clierror.WithHint(
+					clierror.New(clierror.ExitNotFound, fmt.Sprintf("OIDC provider issuer %q was not found", value)),
+					"run 'scope oidc provider list' to find custom provider issuers",
+				)
+			}
+			if !provider.Custom {
+				return clierror.WithHint(
+					clierror.New(clierror.ExitNotFound, fmt.Sprintf("OIDC provider %q is built in and cannot be deleted", value)),
+					"run 'scope oidc provider list' to see custom providers",
+				)
+			}
+			if !yes {
+				answer, err := a.readLine(cmd.Context(), fmt.Sprintf("Delete OIDC provider %s (%s)? [y/N] ", provider.Name, provider.Issuer))
+				if err != nil {
+					return err
+				}
+				if !strings.EqualFold(answer, "y") && !strings.EqualFold(answer, "yes") {
+					if format == structuredFormatJSON {
+						return writeJSON(a.out, oidcProviderDeleteResult{Issuer: provider.Issuer, Name: provider.Name, Deleted: false})
+					}
+					_, err := fmt.Fprintln(a.out, "Cancelled.")
+					return err
+				}
+				refreshed, err := runtime.auth.LoadAccess(cmd.Context())
+				if err != nil {
+					return err
+				}
+				// Waiting for confirmation may expire the token; keep the confirmed target.
+				state.AccessToken = refreshed.AccessToken
+			}
+			if err := runtime.control.DeleteWorkloadIdentityProvider(cmd.Context(), state.AccessToken, state.WorkspaceID, controlplane.DeleteWorkloadIdentityProviderRequest{Issuer: provider.Issuer}); err != nil {
+				return err
+			}
+			if format == structuredFormatJSON {
+				return writeJSON(a.out, oidcProviderDeleteResult{Issuer: provider.Issuer, Name: provider.Name, Deleted: true})
+			}
+			_, err = fmt.Fprintf(a.out, "Deleted OIDC provider %s (%s).\n", provider.Name, provider.Issuer)
+			return err
+		},
+	}
+	command.Flags().BoolVarP(&yes, "yes", "y", false, "skip confirmation")
+	command.Flags().StringVar(&format, "format", structuredFormatText, "output format: text or json")
+	return command
+}
+
+type oidcProviderDeleteResult struct {
+	Issuer  string `json:"issuer"`
+	Name    string `json:"name"`
+	Deleted bool   `json:"deleted"`
 }
 
 func writeProviderTable(out io.Writer, providers []controlplane.WorkloadIdentityProvider) error {

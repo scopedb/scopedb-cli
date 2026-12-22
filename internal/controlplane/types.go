@@ -120,6 +120,10 @@ type CreateWorkloadIdentityProviderRequest struct {
 	Audiences []string `json:"audiences,omitempty"`
 }
 
+type DeleteWorkloadIdentityProviderRequest struct {
+	Issuer string `json:"issuer"`
+}
+
 type WorkloadIdentityPolicy struct {
 	ID              string            `json:"id"`
 	Name            string            `json:"name"`
