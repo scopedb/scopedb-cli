@@ -31,6 +31,8 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+const browserTestLaunchTimeout = 30 * time.Second
+
 func installBrowserLauncher(t *testing.T, script string) {
 	t.Helper()
 	name := "xdg-open"
@@ -52,7 +54,7 @@ func TestLoginContinuesWhenBrowserLauncherExitsUnsuccessfully(t *testing.T) {
 		Out:    &out,
 		ErrOut: &diagnostics,
 		OpenURL: func(target string) error {
-			err := openURL(target, os.Getenv)
+			err := openURL(target, os.Getenv, browserTestLaunchTimeout)
 			require.ErrorContains(t, err, "open browser: exit status 17")
 			require.Contains(t, diagnostics.String(), target)
 			// The user opens the printed URL manually after the launcher fails.
@@ -62,7 +64,7 @@ func TestLoginContinuesWhenBrowserLauncherExitsUnsuccessfully(t *testing.T) {
 		Sleep: func(time.Duration) {},
 	})
 	root.SetArgs([]string{"auth", "login"})
-	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
 	defer cancel()
 
 	require.NoError(t, root.ExecuteContext(ctx))
@@ -80,7 +82,7 @@ func TestConsoleReportsBrowserLauncherFailure(t *testing.T) {
 	setupCLITest(t)
 	installBrowserLauncher(t, "exit 17\n")
 	var out bytes.Buffer
-	root := NewRoot(Dependencies{Out: &out})
+	root := NewRoot(Dependencies{Out: &out, BrowserLaunchTimeout: browserTestLaunchTimeout})
 	root.SetArgs([]string{"console", "--open", "--format", "json"})
 	err := root.ExecuteContext(t.Context())
 	require.ErrorContains(t, err, "open browser: exit status 17")
@@ -99,7 +101,7 @@ func TestOpenURLDoesNotWaitForTheBrowserToClose(t *testing.T) {
 	t.Setenv("SCOPEDB_TEST_BROWSER_RELEASE", fifo)
 	installBrowserLauncher(t, "read -r release < \"$SCOPEDB_TEST_BROWSER_RELEASE\"\n")
 	opened := make(chan error, 1)
-	go func() { opened <- openURL("https://console.example.com", os.Getenv) }()
+	go func() { opened <- openURL("https://console.example.com", os.Getenv, defaultBrowserLaunchTimeout) }()
 
 	select {
 	case err := <-opened:
