@@ -146,12 +146,24 @@ func (c *Client) ListWorkloadIdentities(ctx context.Context, token, workspaceID 
 	return response, err
 }
 
+func (c *Client) CreateWorkloadIdentity(ctx context.Context, token, workspaceID string, request CreateWorkloadIdentityRequest) (WorkloadIdentityPolicy, error) {
+	var response WorkloadIdentityPolicy
+	err := c.doJSON(ctx, http.MethodPost, workspacePath(workspaceID)+"/workload-identities", token, request, &response)
+	return response, err
+}
+
 func (c *Client) ListWorkloadIdentityProviders(ctx context.Context, token, workspaceID string) ([]WorkloadIdentityProvider, error) {
 	var response []WorkloadIdentityProvider
 	err := c.doJSON(ctx, http.MethodGet, workspacePath(workspaceID)+"/workload-identities/providers", token, nil, &response)
 	if response == nil && err == nil {
 		response = []WorkloadIdentityProvider{}
 	}
+	return response, err
+}
+
+func (c *Client) CreateWorkloadIdentityProvider(ctx context.Context, token, workspaceID string, request CreateWorkloadIdentityProviderRequest) (WorkloadIdentityProvider, error) {
+	var response WorkloadIdentityProvider
+	err := c.doJSON(ctx, http.MethodPost, workspacePath(workspaceID)+"/workload-identities/providers", token, request, &response)
 	return response, err
 }
 

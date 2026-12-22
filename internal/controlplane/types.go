@@ -106,6 +106,20 @@ type APIKey struct {
 	Permissions json.RawMessage `json:"permissions,omitempty"`
 }
 
+type CreateWorkloadIdentityRequest struct {
+	Name           string            `json:"name"`
+	Issuer         string            `json:"issuer"`
+	Subject        string            `json:"subject"`
+	RequiredClaims map[string]string `json:"required_claims"`
+	Permissions    json.RawMessage   `json:"permissions,omitempty"`
+}
+
+type CreateWorkloadIdentityProviderRequest struct {
+	Name      string   `json:"name"`
+	Issuer    string   `json:"issuer"`
+	Audiences []string `json:"audiences,omitempty"`
+}
+
 type WorkloadIdentityPolicy struct {
 	ID              string            `json:"id"`
 	Name            string            `json:"name"`
