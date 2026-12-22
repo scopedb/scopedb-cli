@@ -108,7 +108,7 @@ Workspace owners can inspect the workspace's OpenID Connect trust policies and p
 
 `scope oidc trust-policy get <id>` shows one policy's metadata and full permissions JSON, or `unrestricted` when no policy is set; legacy or invalid policy values are printed as stored. It requires an ID from `scope oidc trust-policy list`; names are not accepted. `--format json` prints the same single object as one entry of `scope oidc trust-policy list --format json`.
 
-`scope oidc provider list` shows each provider's name, issuer, audiences, and whether it is `built-in` or `custom`. `--format json` returns the API fields unchanged for trust policy and provider listings and for a single trust policy.
+`scope oidc provider list` shows each provider's name, issuer, audiences, and whether it is `built-in` or `custom`. `--format json` prints the policy or provider objects as JSON for trust policy and provider listings and for a single trust policy.
 
 ## Connect an SDK
 

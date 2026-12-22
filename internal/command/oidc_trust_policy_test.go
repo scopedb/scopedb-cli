@@ -129,7 +129,7 @@ func TestOIDCTrustPolicyGetTableOutput(t *testing.T) {
 		fake, store := setupCLITest(t)
 		fake.Workspaces = []controlplane.Workspace{workspaceFixture("ws-1", "Shared")}
 		fake.WorkloadIdentityPolicies = []controlplane.WorkloadIdentityPolicy{{
-			ID: "wli-1", WorkspaceID: "ws-1", Name: "reader", Issuer: "https://issuer.example.com",
+			ID: "wli-1", Name: "reader", Issuer: "https://issuer.example.com",
 			Audience: "scopedb", Subject: "repo:acme/app", RequiredClaims: map[string]string{"environment": "production", "ref": "refs/heads/main"},
 			Permissions: json.RawMessage(permissions), CreatedBy: "owner@example.com",
 			CreatedAt: createdAt, UpdatedAt: updatedAt, LastExchangedAt: &lastExchangedAt,
@@ -192,13 +192,13 @@ func TestOIDCTrustPolicyGetJSONOutput(t *testing.T) {
 	updatedAt := time.Date(2026, 12, 2, 3, 4, 5, 0, time.UTC)
 	fake.WorkloadIdentityPolicies = []controlplane.WorkloadIdentityPolicy{
 		{
-			ID: "wli-1", WorkspaceID: "ws-1", Name: "restricted", Issuer: "https://issuer.example.com",
+			ID: "wli-1", Name: "restricted", Issuer: "https://issuer.example.com",
 			Audience: "scopedb", Subject: "repo:acme/app", RequiredClaims: map[string]string{"environment": "production"},
 			Permissions: json.RawMessage(permissions), CreatedBy: "owner@example.com",
 			CreatedAt: createdAt, UpdatedAt: updatedAt,
 		},
 		{
-			ID: "wli-2", WorkspaceID: "ws-1", Name: "open", Issuer: "https://issuer.example.com",
+			ID: "wli-2", Name: "open", Issuer: "https://issuer.example.com",
 			Audience: "scopedb", Subject: "repo:acme/open", CreatedBy: "owner@example.com",
 			CreatedAt: createdAt, UpdatedAt: updatedAt,
 		},
@@ -211,7 +211,6 @@ func TestOIDCTrustPolicyGetJSONOutput(t *testing.T) {
 	var listed []map[string]any
 	require.NoError(t, json.Unmarshal([]byte(out), &listed))
 	require.Len(t, listed, 2)
-	require.Contains(t, listed[0], "workspace_id")
 	require.Contains(t, listed[0], "required_claims")
 	require.Contains(t, listed[0], "last_exchanged_at")
 	require.Nil(t, listed[0]["last_exchanged_at"])
@@ -223,7 +222,6 @@ func TestOIDCTrustPolicyGetJSONOutput(t *testing.T) {
 	var restricted map[string]any
 	require.NoError(t, json.Unmarshal([]byte(out), &restricted))
 	require.Equal(t, listed[0], restricted)
-	require.Equal(t, "ws-1", restricted["workspace_id"])
 	require.Equal(t, "2026-12-01T02:03:04Z", restricted["created_at"])
 	require.Equal(t, map[string]any{"environment": "production"}, restricted["required_claims"])
 
@@ -240,8 +238,8 @@ func TestOIDCProviderList(t *testing.T) {
 	fake, store := setupCLITest(t)
 	fake.Workspaces = []controlplane.Workspace{workspaceFixture("ws-1", "Shared")}
 	fake.WorkloadIdentityProviders = []controlplane.WorkloadIdentityProvider{
-		{Name: "GitHub", Issuer: "https://token.actions.githubusercontent.com", Audience: "scopedb", Audiences: []string{"scopedb"}, Custom: false},
-		{Name: "Raft", Issuer: "https://api.raft.build/oidc/team", Audience: "scopedb", Audiences: []string{"scopedb", "other"}, Custom: true},
+		{Name: "GitHub", Issuer: "https://token.actions.githubusercontent.com", Audiences: []string{"scopedb"}, Custom: false},
+		{Name: "Raft", Issuer: "https://api.raft.build/oidc/team", Audiences: []string{"scopedb", "other"}, Custom: true},
 	}
 	saveStoredLogin(t, store, fake.URL, "ws-1")
 
@@ -261,7 +259,6 @@ func TestOIDCProviderList(t *testing.T) {
 	require.NoError(t, json.Unmarshal([]byte(out), &providers))
 	require.Len(t, providers, 2)
 	require.Equal(t, "GitHub", providers[0]["name"])
-	require.Equal(t, "scopedb", providers[0]["audience"])
 	require.Equal(t, []any{"scopedb"}, providers[0]["audiences"])
 	require.Equal(t, false, providers[0]["custom"])
 	require.Equal(t, true, providers[1]["custom"])

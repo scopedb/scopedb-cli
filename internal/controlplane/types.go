@@ -115,7 +115,6 @@ type APIKey struct {
 
 type WorkloadIdentityPolicy struct {
 	ID              string            `json:"id"`
-	WorkspaceID     string            `json:"workspace_id"`
 	Name            string            `json:"name"`
 	Issuer          string            `json:"issuer"`
 	Audience        string            `json:"audience"`
@@ -131,7 +130,6 @@ type WorkloadIdentityPolicy struct {
 type WorkloadIdentityProvider struct {
 	Name      string   `json:"name"`
 	Issuer    string   `json:"issuer"`
-	Audience  string   `json:"audience"`
 	Audiences []string `json:"audiences"`
 	Custom    bool     `json:"custom"`
 }
