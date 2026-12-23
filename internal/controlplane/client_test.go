@@ -37,7 +37,7 @@ func TestClientUserAndWorkspaceContract(t *testing.T) {
 			_, _ = writer.Write([]byte(`{"id":"user-1","email":"dev@example.com","status":"active","introduction":"","created_at":"2026-09-09T00:00:00Z","workspace_limit":3}`))
 		case "/api/workspaces":
 			assert.Equal(t, http.MethodGet, request.Method)
-			_, _ = writer.Write([]byte(`{"workspaces":[{"id":"ws-1","display_name":"Production","provider":"aws","region":"us-east-1","provisioning_status":"ready","scheduled_for_deletion_at":null}]}`))
+			_, _ = writer.Write([]byte(`{"workspaces":[{"id":"ws-1","display_name":"Production","provider":"aws","region":"us-east-1","provisioning_status":"ready","frozen_at":null}]}`))
 		default:
 			t.Errorf("unexpected request: %s %s", request.Method, request.URL.Path)
 			http.NotFound(writer, request)
@@ -56,7 +56,24 @@ func TestClientUserAndWorkspaceContract(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, workspaces, 1)
 	require.Equal(t, "Production", workspaces[0].Name())
-	require.False(t, workspaces[0].ScheduledForDeletion())
+	require.False(t, workspaces[0].Frozen())
+}
+
+func TestClientDecodesFrozenWorkspace(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, _ *http.Request) {
+		writer.Header().Set("Content-Type", "application/json")
+		_, _ = writer.Write([]byte(`{"workspaces":[{"id":"ws-1","display_name":"Frozen","provisioning_status":"ready","frozen_at":"2026-12-01T10:00:00Z"},{"id":"ws-2","display_name":"Active","provisioning_status":"ready"}]}`))
+	}))
+	t.Cleanup(server.Close)
+
+	client, err := NewClient(server.URL, "scope/test", server.Client())
+	require.NoError(t, err)
+	workspaces, err := client.ListWorkspaces(t.Context(), "oat_token")
+	require.NoError(t, err)
+	require.Len(t, workspaces, 2)
+	require.True(t, workspaces[0].Frozen())
+	require.Equal(t, time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC), *workspaces[0].FrozenAt)
+	require.False(t, workspaces[1].Frozen())
 }
 
 func TestClientExchangesOIDCToken(t *testing.T) {

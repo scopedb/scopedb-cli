@@ -123,8 +123,8 @@ func writeWorkspaceListTable(out io.Writer, workspaces []controlplane.Workspace,
 }
 
 func workspaceStatus(workspace controlplane.Workspace) string {
-	if workspace.ScheduledForDeletion() {
-		return "scheduled for deletion"
+	if workspace.Frozen() {
+		return "frozen"
 	}
 	return workspace.ProvisioningStatus
 }
@@ -155,9 +155,9 @@ func (a *app) newWorkspaceUseCommand() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			if workspace.ScheduledForDeletion() {
+			if workspace.Frozen() {
 				return clierror.WithHint(
-					clierror.New(clierror.ExitUsage, fmt.Sprintf("workspace %s (%s) is scheduled for deletion", workspace.Name(), workspace.ID)),
+					clierror.New(clierror.ExitUsage, fmt.Sprintf("workspace %s (%s) is frozen", workspace.Name(), workspace.ID)),
 					"restore it in the Console before selecting it",
 				)
 			}

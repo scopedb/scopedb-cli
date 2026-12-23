@@ -520,7 +520,7 @@ func RequireWorkspace(account Account) error {
 		if workspace.ID != account.SelectedWorkspaceID {
 			continue
 		}
-		if workspace.ScheduledForDeletion() {
+		if workspace.Frozen() {
 			return ErrWorkspaceUnavailable
 		}
 		return nil

@@ -184,7 +184,7 @@ func (a *app) confirmReauthentication(ctx context.Context, prompt string) (bool,
 
 func (a *app) renderExistingLogin(account auth.Account, format string) error {
 	selection := loginSelection{email: account.User.Email}
-	if workspace, accessible := workspaceByID(account.Workspaces, account.SelectedWorkspaceID); account.SelectedWorkspaceID != "" && accessible && !workspace.ScheduledForDeletion() {
+	if workspace, accessible := workspaceByID(account.Workspaces, account.SelectedWorkspaceID); account.SelectedWorkspaceID != "" && accessible && !workspace.Frozen() {
 		selection.workspace = &workspace
 		selection.kept = true
 	}
@@ -245,7 +245,7 @@ func (a *app) selectLoginWorkspace(ctx context.Context, runtime *runtimeContext,
 		a.warnAccountUnchecked()
 		return loginSelection{}, nil
 	}
-	if workspace, accessible := workspaceByID(account.Workspaces, account.SelectedWorkspaceID); account.SelectedWorkspaceID != "" && (!accessible || workspace.ScheduledForDeletion()) {
+	if workspace, accessible := workspaceByID(account.Workspaces, account.SelectedWorkspaceID); account.SelectedWorkspaceID != "" && (!accessible || workspace.Frozen()) {
 		if err := runtime.auth.SelectWorkspace(ctx, ""); err != nil {
 			return loginSelection{}, err
 		}
@@ -259,9 +259,9 @@ func (a *app) selectLoginWorkspace(ctx context.Context, runtime *runtimeContext,
 		if err != nil {
 			return loginSelection{}, workspaceSelectionError(err, requested)
 		}
-		if workspace.ScheduledForDeletion() {
+		if workspace.Frozen() {
 			return loginSelection{}, workspaceSelectionError(clierror.WithHint(
-				clierror.New(clierror.ExitUsage, fmt.Sprintf("workspace %s (%s) is scheduled for deletion", workspace.Name(), workspace.ID)),
+				clierror.New(clierror.ExitUsage, fmt.Sprintf("workspace %s (%s) is frozen", workspace.Name(), workspace.ID)),
 				"restore it in the Console before selecting it",
 			), requested)
 		}
@@ -275,7 +275,7 @@ func (a *app) selectLoginWorkspace(ctx context.Context, runtime *runtimeContext,
 		selection.kept = true
 	default:
 		for _, workspace := range account.Workspaces {
-			if workspace.ScheduledForDeletion() {
+			if workspace.Frozen() {
 				continue
 			}
 			if selection.workspace == nil || workspace.ID < selection.workspace.ID {

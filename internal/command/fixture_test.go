@@ -458,10 +458,10 @@ func workspaceFixture(id, name string) controlplane.Workspace {
 	}
 }
 
-func scheduledForDeletionFixture(id, name string) controlplane.Workspace {
+func frozenFixture(id, name string) controlplane.Workspace {
 	workspace := workspaceFixture(id, name)
-	deadline := time.Now().Add(time.Hour)
-	workspace.ScheduledForDeletionAt = &deadline
+	frozenAt := time.Now().Add(-time.Hour)
+	workspace.FrozenAt = &frozenAt
 	return workspace
 }
 

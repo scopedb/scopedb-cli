@@ -24,13 +24,13 @@ type User struct {
 	Status string `json:"status"`
 }
 
-// Workspace summarises a workspace the account can access. Workspaces scheduled for deletion stay
+// Workspace summarises a workspace the account can access. Frozen workspaces stay
 // in the list and keep their routes unavailable until they are restored.
 type Workspace struct {
-	ID                     string     `json:"id"`
-	DisplayName            *string    `json:"display_name"`
-	ProvisioningStatus     string     `json:"provisioning_status"`
-	ScheduledForDeletionAt *time.Time `json:"scheduled_for_deletion_at"`
+	ID                 string     `json:"id"`
+	DisplayName        *string    `json:"display_name"`
+	ProvisioningStatus string     `json:"provisioning_status"`
+	FrozenAt           *time.Time `json:"frozen_at"`
 }
 
 func (w Workspace) Name() string {
@@ -40,8 +40,8 @@ func (w Workspace) Name() string {
 	return w.ID
 }
 
-func (w Workspace) ScheduledForDeletion() bool {
-	return w.ScheduledForDeletionAt != nil
+func (w Workspace) Frozen() bool {
+	return w.FrozenAt != nil
 }
 
 type WorkspacesResponse struct {
