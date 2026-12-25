@@ -119,13 +119,14 @@ func TestCatalogPlanAndApply(t *testing.T) {
 
 func TestCatalogApplyConfirmation(t *testing.T) {
 	fake, _ := setupDataPlaneLogin(t, "https://data.example.com")
+	const table = "name: t\ncolumns: []\n"
 	definition := filepath.Join(t.TempDir(), "table.yaml")
-	require.NoError(t, os.WriteFile(definition, []byte("name: t\ncolumns: []\n"), 0o600))
+	require.NoError(t, os.WriteFile(definition, []byte(table), 0o600))
 	for _, tc := range []struct {
-		name, input                                        string
-		yes, destructive, allowDestructive, nonInteractive bool
-		wantCode                                           int
-		wantWrites                                         int
+		name, input                           string
+		piped, nonInteractive, redirectStderr bool
+		yes, destructive, allowDestructive    bool
+		wantCode, wantWrites                  int
 	}{
 		{name: "enter declines", input: "\n", destructive: true, wantCode: clierror.ExitInterrupted},
 		{name: "yes", input: "yes\n", destructive: true, wantWrites: 1},
@@ -137,12 +138,32 @@ func TestCatalogApplyConfirmation(t *testing.T) {
 		{name: "safe automation", yes: true, wantWrites: 1},
 		{name: "destructive automation denied", yes: true, destructive: true, wantCode: clierror.ExitUsage},
 		{name: "destructive automation allowed", yes: true, destructive: true, allowDestructive: true, wantWrites: 1},
+		{name: "redirected stderr", input: "yes\n", redirectStderr: true, wantCode: clierror.ExitUsage},
+		{name: "piped definition", piped: true, input: "yes\n", destructive: true, wantWrites: 1},
+		{name: "decline piped definition", piped: true, input: "no\n", wantCode: clierror.ExitInterrupted},
+		{name: "pipe without controlling terminal", piped: true, nonInteractive: true, wantCode: clierror.ExitUsage},
+		{name: "pipe with redirected stderr", piped: true, redirectStderr: true, wantCode: clierror.ExitUsage},
+		{name: "pipe with explicit confirmation", piped: true, yes: true, wantWrites: 1},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			file, stdin := definition, tc.input
+			if tc.piped {
+				file, stdin = "-", table
+			}
 			writes := 0
 			var out, diagnostics bytes.Buffer
-			root := NewRoot(Dependencies{In: strings.NewReader(tc.input), Out: &out, ErrOut: &diagnostics,
-				IsInputTerminal: func() bool { return !tc.yes && !tc.nonInteractive },
+			root := NewRoot(Dependencies{In: strings.NewReader(stdin), Out: &out, ErrOut: &diagnostics,
+				IsInputTerminal: func() bool { return !tc.piped && !tc.nonInteractive && !tc.yes },
+				IsErrorTerminal: func() bool { return !tc.redirectStderr },
+				OpenTerminal: func() (io.ReadCloser, error) {
+					if !tc.piped || tc.redirectStderr || tc.yes {
+						t.Fatal("unexpected terminal access")
+					}
+					if tc.nonInteractive {
+						return nil, os.ErrNotExist
+					}
+					return io.NopCloser(strings.NewReader(tc.input)), nil
+				},
 				HTTPClient: fake.dataClient(func(r *http.Request) (*http.Response, error) {
 					if r.URL.Query().Get("dry_run") != "true" {
 						writes++
@@ -153,7 +174,7 @@ func TestCatalogApplyConfirmation(t *testing.T) {
 					return &http.Response{StatusCode: 200, Header: http.Header{"Etag": []string{`"1"`}}, Body: io.NopCloser(strings.NewReader(body)), Request: r}, nil
 				}),
 			})
-			args := []string{"catalog", "apply", "--table", "db.public.t", "-f", definition}
+			args := []string{"catalog", "apply", "--table", "db.public.t", "-f", file}
 			if tc.yes {
 				args = append(args, "--yes")
 			}
@@ -162,21 +183,26 @@ func TestCatalogApplyConfirmation(t *testing.T) {
 			}
 			root.SetArgs(args)
 			err := NormalizeError(root.ExecuteContext(t.Context()))
+			require.Equal(t, tc.wantCode, clierror.ExitCode(err))
+			require.Equal(t, tc.wantWrites, writes)
+			require.Contains(t, diagnostics.String(), "-- name: old")
 			if tc.wantWrites == 0 {
-				require.Equal(t, tc.wantCode, clierror.ExitCode(err))
-			} else {
-				require.NoError(t, err)
+				require.Empty(t, out.String())
 			}
-			if tc.destructive && !tc.allowDestructive && !tc.yes && !tc.nonInteractive {
+			if tc.wantCode == clierror.ExitUsage {
+				if tc.yes {
+					require.ErrorContains(t, err, "--allow-destructive")
+				} else {
+					require.ErrorContains(t, err, "--yes")
+				}
+			}
+			wantPrompt := !tc.yes && tc.wantCode != clierror.ExitUsage
+			require.Equal(t, wantPrompt, strings.Contains(diagnostics.String(), "Apply these catalog changes?"))
+			if wantPrompt && tc.destructive && !tc.allowDestructive {
 				require.Contains(t, diagnostics.String(), "Warning: these changes may permanently lose data.\nApply these catalog changes?")
 			} else {
 				require.NotContains(t, diagnostics.String(), "Warning:")
 			}
-			if tc.yes && tc.destructive && !tc.allowDestructive {
-				require.ErrorContains(t, err, "--allow-destructive")
-			}
-			require.Equal(t, tc.wantWrites, writes)
-			require.Contains(t, diagnostics.String(), "-- name: old")
 		})
 	}
 }
