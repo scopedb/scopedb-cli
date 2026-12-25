@@ -158,7 +158,7 @@ func (a *app) newWorkspaceUseCommand() *cobra.Command {
 			if workspace.Frozen() {
 				return clierror.WithHint(
 					clierror.New(clierror.ExitUsage, fmt.Sprintf("workspace %s (%s) is frozen", workspace.Name(), workspace.ID)),
-					"restore it in the Console before selecting it",
+					"select another workspace or contact your administrator to restore it",
 				)
 			}
 			changed := workspace.ID != account.SelectedWorkspaceID

@@ -262,7 +262,7 @@ func (a *app) selectLoginWorkspace(ctx context.Context, runtime *runtimeContext,
 		if workspace.Frozen() {
 			return loginSelection{}, workspaceSelectionError(clierror.WithHint(
 				clierror.New(clierror.ExitUsage, fmt.Sprintf("workspace %s (%s) is frozen", workspace.Name(), workspace.ID)),
-				"restore it in the Console before selecting it",
+				"select another workspace or contact your administrator to restore it",
 			), requested)
 		}
 		if err := runtime.auth.SelectWorkspace(ctx, workspace.ID); err != nil {

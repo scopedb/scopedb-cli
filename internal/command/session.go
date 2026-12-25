@@ -31,7 +31,7 @@ func workspaceSetupError(err error) *clierror.Error {
 	case errors.Is(err, auth.ErrNoWorkspaceSelected):
 		return clierror.WithHint(clierror.Wrap(clierror.ExitUsage, fmt.Sprint(err), err), "run 'scope workspace list' and 'scope workspace use <id>'")
 	case errors.Is(err, auth.ErrWorkspaceUnavailable):
-		return clierror.WithHint(clierror.Wrap(clierror.ExitUsage, fmt.Sprint(err), err), "run 'scope workspace list' and 'scope workspace use <id>', or restore it in the Console")
+		return clierror.WithHint(clierror.Wrap(clierror.ExitUsage, fmt.Sprint(err), err), "run 'scope workspace list' and 'scope workspace use <id>' to choose another workspace, or contact your administrator to restore a frozen workspace")
 	default:
 		return nil
 	}

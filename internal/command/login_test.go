@@ -656,7 +656,7 @@ func TestLoginDoesNotRenderFrozenStoredSelection(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, "Already logged in as dev@example.com.\n", out)
 	require.Contains(t, diagnostics, "no longer available")
-	require.Contains(t, diagnostics, "restore it in the Console")
+	require.Contains(t, diagnostics, "contact your administrator to restore a frozen workspace")
 }
 
 func TestLoginReauthenticatesAndRevokesPreviousGrant(t *testing.T) {

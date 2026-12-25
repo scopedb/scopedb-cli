@@ -7,7 +7,7 @@ All significant changes to this project will be documented in this file.
 ### Improvements
 
 * `scope catalog apply -f -` lets you review the diff and confirm changes in the terminal when piping a definition. If you redirect stderr, pass `--yes` for changes that would prompt in `catalog apply -f` or `catalog drop`.
-* `scope workspace list`, `scope workspace use`, and `scope auth login` now recognize frozen workspaces from the control plane's `frozen_at` field, show their status as `frozen`, and refuse to select or keep them selected until they are restored in the Console.
+* `scope workspace list`, `scope workspace use`, and `scope auth login` now recognize frozen workspaces from the control plane's `frozen_at` field, show their status as `frozen`, and refuse to select or keep them selected until an administrator restores them.
 
 ## v0.5.0 (2026-12-22)
 
