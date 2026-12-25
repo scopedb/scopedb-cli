@@ -126,16 +126,16 @@ func TestWorkspaceUseTextOutput(t *testing.T) {
 	require.Contains(t, out, "Already using workspace Alpha (ws-1) for this login.")
 }
 
-func TestWorkspaceUseRejectsScheduledWorkspace(t *testing.T) {
+func TestWorkspaceUseRejectsFrozenWorkspace(t *testing.T) {
 	fake, store := setupCLITest(t)
-	scheduled := workspaceFixture("ws-9", "Retiring")
-	scheduledAt := time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC)
-	scheduled.ScheduledForDeletionAt = &scheduledAt
-	fake.Workspaces = []controlplane.Workspace{scheduled}
+	frozen := workspaceFixture("ws-9", "Retiring")
+	frozenAt := time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC)
+	frozen.FrozenAt = &frozenAt
+	fake.Workspaces = []controlplane.Workspace{frozen}
 	saveStoredLogin(t, store, fake.URL, "")
 
 	_, _, err := runCommand(t, "--control-url", fake.URL, "workspace", "use", "ws-9")
-	require.ErrorContains(t, err, "scheduled for deletion")
+	require.ErrorContains(t, err, "frozen")
 	state, loadErr := store.Load(fake.URL)
 	require.NoError(t, loadErr)
 	require.Empty(t, state.WorkspaceID)

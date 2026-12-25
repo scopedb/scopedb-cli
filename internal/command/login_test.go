@@ -509,10 +509,10 @@ func TestLoginKeepsTheStoredSelectionWithoutWritingCredentials(t *testing.T) {
 	require.Equal(t, 1, counting.saves)
 }
 
-func TestLoginClearsASelectionScheduledForDeletion(t *testing.T) {
+func TestLoginClearsAFrozenSelection(t *testing.T) {
 	fake, store := setupCLITest(t)
 	fake.Workspaces = []controlplane.Workspace{
-		scheduledForDeletionFixture("ws-1", "Alpha"),
+		frozenFixture("ws-1", "Alpha"),
 		workspaceFixture("ws-2", "Beta"),
 	}
 	saveExpiredLogin(t, store, fake.URL, "ws-1")
@@ -527,9 +527,9 @@ func TestLoginClearsASelectionScheduledForDeletion(t *testing.T) {
 	require.Equal(t, "ws-2", state.WorkspaceID)
 }
 
-func TestLoginDoesNotSelectASingleWorkspaceScheduledForDeletion(t *testing.T) {
+func TestLoginDoesNotSelectASingleFrozenWorkspace(t *testing.T) {
 	fake, store := setupCLITest(t)
-	fake.Workspaces = []controlplane.Workspace{scheduledForDeletionFixture("ws-1", "Alpha")}
+	fake.Workspaces = []controlplane.Workspace{frozenFixture("ws-1", "Alpha")}
 
 	out, diagnostics, err := runInteractiveLogin(t, fake, "")
 	require.NoError(t, err)
@@ -637,6 +637,26 @@ func TestLoginNonInteractiveKeepsStoredLoginWithoutReadingInput(t *testing.T) {
 			require.Empty(t, fake.RevokedTokens)
 		})
 	}
+}
+
+func TestLoginDoesNotRenderFrozenStoredSelection(t *testing.T) {
+	fake, store := setupCLITest(t)
+	fake.Workspaces = []controlplane.Workspace{frozenFixture("ws-1", "Alpha"), workspaceFixture("ws-2", "Beta")}
+	saveStoredLogin(t, store, fake.URL, "ws-1")
+
+	out, diagnostics, err := runCommandWith(t, Dependencies{
+		In:              unexpectedInputReader{t: t},
+		IsInputTerminal: func() bool { return false },
+		IsErrorTerminal: func() bool { return false },
+		OpenURL: func(string) error {
+			t.Fatal("non-interactive stored login must not open a browser")
+			return nil
+		},
+	}, "--control-url", fake.URL, "auth", "login", "--insecure-storage")
+	require.NoError(t, err)
+	require.Equal(t, "Already logged in as dev@example.com.\n", out)
+	require.Contains(t, diagnostics, "no longer available")
+	require.Contains(t, diagnostics, "contact your administrator to restore a frozen workspace")
 }
 
 func TestLoginReauthenticatesAndRevokesPreviousGrant(t *testing.T) {
@@ -1120,7 +1140,7 @@ func TestLoginDefaultsToBrowserInRemoteEnvironments(t *testing.T) {
 func TestLoginSelectsFirstAvailableWorkspace(t *testing.T) {
 	fake, store := setupCLITest(t)
 	fake.Workspaces = []controlplane.Workspace{
-		scheduledForDeletionFixture("ws-3", "Deleted"),
+		frozenFixture("ws-3", "Deleted"),
 		workspaceFixture("ws-2", "Beta"),
 		workspaceFixture("ws-1", "Alpha"),
 	}
@@ -1164,16 +1184,16 @@ func TestLoginRequiresAnAccessibleWorkspaceID(t *testing.T) {
 	}
 }
 
-func TestLoginRejectsScheduledRequestedWorkspace(t *testing.T) {
+func TestLoginRejectsFrozenRequestedWorkspace(t *testing.T) {
 	fake, store := setupCLITest(t)
-	fake.Workspaces = []controlplane.Workspace{scheduledForDeletionFixture("ws-1", "Alpha"), workspaceFixture("ws-2", "Beta")}
+	fake.Workspaces = []controlplane.Workspace{frozenFixture("ws-1", "Alpha"), workspaceFixture("ws-2", "Beta")}
 
 	out, _, err := runLoginScenario(t, fake, loginScenario{
 		args: []string{"auth", "login", "--insecure-storage", "--workspace", "ws-1"},
 	})
 	require.Equal(t, clierror.ExitUsage, clierror.ExitCode(err))
 	require.Contains(t, clierror.Render(err), "login saved, but workspace ws-1 was not selected")
-	require.Contains(t, clierror.Render(err), "scheduled for deletion")
+	require.Contains(t, clierror.Render(err), "frozen")
 	require.Empty(t, out)
 	state, err := store.Load(fake.URL)
 	require.NoError(t, err)

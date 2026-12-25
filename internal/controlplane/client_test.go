@@ -37,7 +37,7 @@ func TestClientUserAndWorkspaceContract(t *testing.T) {
 			_, _ = writer.Write([]byte(`{"id":"user-1","email":"dev@example.com","status":"active","introduction":"","created_at":"2026-09-09T00:00:00Z","workspace_limit":3}`))
 		case "/api/workspaces":
 			assert.Equal(t, http.MethodGet, request.Method)
-			_, _ = writer.Write([]byte(`{"workspaces":[{"id":"ws-1","display_name":"Production","provider":"aws","region":"us-east-1","provisioning_status":"ready","scheduled_for_deletion_at":null}]}`))
+			_, _ = writer.Write([]byte(`{"workspaces":[{"id":"ws-1","display_name":"Production","provider":"aws","region":"us-east-1","provisioning_status":"ready","frozen_at":null},{"id":"ws-2","display_name":"Frozen","provisioning_status":"ready","frozen_at":"2026-12-01T10:00:00Z"},{"id":"ws-3","display_name":"Active","provisioning_status":"ready"}]}`))
 		default:
 			t.Errorf("unexpected request: %s %s", request.Method, request.URL.Path)
 			http.NotFound(writer, request)
@@ -54,9 +54,15 @@ func TestClientUserAndWorkspaceContract(t *testing.T) {
 
 	workspaces, err := client.ListWorkspaces(t.Context(), "oat_token")
 	require.NoError(t, err)
-	require.Len(t, workspaces, 1)
+	require.Len(t, workspaces, 3)
 	require.Equal(t, "Production", workspaces[0].Name())
-	require.False(t, workspaces[0].ScheduledForDeletion())
+	require.False(t, workspaces[0].Frozen())
+	require.Nil(t, workspaces[0].FrozenAt)
+	require.True(t, workspaces[1].Frozen())
+	require.Equal(t, time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC), *workspaces[1].FrozenAt)
+	require.Equal(t, "Active", workspaces[2].Name())
+	require.False(t, workspaces[2].Frozen())
+	require.Nil(t, workspaces[2].FrozenAt)
 }
 
 func TestClientExchangesOIDCToken(t *testing.T) {

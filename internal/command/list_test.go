@@ -51,17 +51,17 @@ func TestListMarksLifecycleState(t *testing.T) {
 	fake, store := setupCLITest(t)
 	provisioning := workspaceFixture("ws-2", "Starting")
 	provisioning.ProvisioningStatus = "provisioning"
-	scheduled := workspaceFixture("ws-3", "Retiring")
-	scheduledAt := time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC)
-	scheduled.ScheduledForDeletionAt = &scheduledAt
-	fake.Workspaces = []controlplane.Workspace{workspaceFixture("ws-1", "Ready"), provisioning, scheduled}
+	frozen := workspaceFixture("ws-3", "Retiring")
+	frozenAt := time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC)
+	frozen.FrozenAt = &frozenAt
+	fake.Workspaces = []controlplane.Workspace{workspaceFixture("ws-1", "Ready"), provisioning, frozen}
 	saveStoredLogin(t, store, fake.URL, "ws-1")
 
 	out, _, err := runCommand(t, "--control-url", fake.URL, "workspace", "list", "--format", "json", "--limit", "3")
 	require.NoError(t, err)
 	var items []workspaceListItem
 	require.NoError(t, json.Unmarshal([]byte(out), &items))
-	require.Equal(t, []string{"ready", "provisioning", "scheduled for deletion"}, []string{items[0].Status, items[1].Status, items[2].Status})
+	require.Equal(t, []string{"ready", "provisioning", "frozen"}, []string{items[0].Status, items[1].Status, items[2].Status})
 	require.True(t, items[0].Current)
 }
 
