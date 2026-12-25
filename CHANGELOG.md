@@ -4,6 +4,10 @@ All significant changes to this project will be documented in this file.
 
 ## Unreleased
 
+### Improvements
+
+* `scope catalog apply -f -` lets you review the diff and confirm changes in the terminal when piping a definition. If you redirect stderr, pass `--yes` for changes that would prompt in `catalog apply -f` or `catalog drop`.
+
 ## v0.5.0 (2026-12-22)
 
 ### New features

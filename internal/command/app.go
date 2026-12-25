@@ -51,6 +51,7 @@ type Dependencies struct {
 	CredentialStore credentialFactory
 	IsInputTerminal func() bool
 	IsErrorTerminal func() bool
+	OpenTerminal    func() (io.ReadCloser, error)
 	OpenURL         func(string) error
 	Now             func() time.Time
 	Sleep           func(time.Duration)
@@ -67,6 +68,7 @@ type app struct {
 	credentialFactory credentialFactory
 	isInputTerminal   func() bool
 	isErrorTerminal   func() bool
+	openTerminal      func() (io.ReadCloser, error)
 	openURL           func(string) error
 	now               func() time.Time
 	sleep             func(time.Duration)
@@ -132,6 +134,9 @@ func newApp(deps Dependencies) *app {
 	if deps.IsErrorTerminal == nil {
 		deps.IsErrorTerminal = func() bool { return isTerminal(deps.ErrOut) }
 	}
+	if deps.OpenTerminal == nil {
+		deps.OpenTerminal = openTerminal
+	}
 	if deps.Getenv == nil {
 		deps.Getenv = os.Getenv
 	}
@@ -154,6 +159,7 @@ func newApp(deps Dependencies) *app {
 		credentialFactory: deps.CredentialStore,
 		isInputTerminal:   deps.IsInputTerminal,
 		isErrorTerminal:   deps.IsErrorTerminal,
+		openTerminal:      deps.OpenTerminal,
 		openURL:           deps.OpenURL,
 		now:               deps.Now,
 		sleep:             deps.Sleep,
@@ -244,12 +250,16 @@ func timeoutContext(ctx context.Context, timeout time.Duration) (context.Context
 }
 
 func (a *app) readLine(ctx context.Context, prompt string) (string, error) {
+	return a.readLineFrom(ctx, a.input, prompt)
+}
+
+func (a *app) readLineFrom(ctx context.Context, input *bufio.Reader, prompt string) (string, error) {
 	if prompt != "" {
 		if _, err := fmt.Fprint(a.errOut, prompt); err != nil {
 			return "", err
 		}
 	}
-	value, err := readInput(ctx, func() (string, error) { return a.input.ReadString('\n') })
+	value, err := readInput(ctx, func() (string, error) { return input.ReadString('\n') })
 	if err != nil && !errors.Is(err, io.EOF) {
 		return "", err
 	}

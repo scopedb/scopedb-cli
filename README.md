@@ -96,7 +96,9 @@ scope catalog apply --table scopedb.public.events -f events.yaml
 
 Run `scope catalog stats --table scopedb.public.events` to see the row count and compressed and uncompressed sizes. The default table uses binary units such as MiB. Add `--format json` for exact byte counts.
 
-A definition replaces the complete selected resource and clears omitted objects and fields. Start from `get` when editing an existing resource. `apply -f` displays a YAML diff on stderr and asks for confirmation, defaulting to no. Confirm with `y` or `yes`. Changes that may permanently lose data display a warning before the prompt unless you pass `--allow-destructive`. Automation requires `--yes` and additionally `--allow-destructive` to permit data loss. Input files accept YAML or JSON. When reading the definition from stdin with `-f -`, pass `--yes` or use a saved plan.
+A definition replaces the complete selected resource and clears omitted objects and fields. Start from `get` when editing an existing resource. `apply -f` accepts YAML or JSON, displays a YAML diff on stderr, and asks for confirmation, defaulting to no. Confirm with `y` or `yes`. Changes that may permanently lose data display a warning before the prompt unless you pass `--allow-destructive`.
+
+Use `-f -` to read the definition from stdin and confirm changes through the terminal. If stderr is redirected or no interactive terminal is available, pass `--yes` or apply a saved plan. Both require `--allow-destructive` to permit data loss.
 
 Save a plan for review and apply it later:
 

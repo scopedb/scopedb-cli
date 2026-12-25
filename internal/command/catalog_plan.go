@@ -15,6 +15,7 @@
 package command
 
 import (
+	"bufio"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -182,15 +183,27 @@ func (a *app) changeCatalog(cmd *cobra.Command, action string, options catalogOp
 }
 
 func (a *app) confirmCatalog(ctx context.Context, stdinConsumed, warnDestructive bool) error {
-	if stdinConsumed || !a.isInputTerminal() {
-		return usageError("confirmation requires interactive input; pass --yes or apply a saved plan")
+	const unavailable = "confirmation requires interactive input; pass --yes or apply a saved plan"
+	if !a.isErrorTerminal() {
+		return usageError(unavailable)
+	}
+	input := a.input
+	if stdinConsumed {
+		terminal, err := a.openTerminal()
+		if err != nil {
+			return clierror.Wrap(clierror.ExitUsage, unavailable, err)
+		}
+		defer func() { _ = terminal.Close() }()
+		input = bufio.NewReader(terminal)
+	} else if !a.isInputTerminal() {
+		return usageError(unavailable)
 	}
 	if warnDestructive {
 		if _, err := fmt.Fprintln(a.errOut, "Warning: these changes may permanently lose data."); err != nil {
 			return err
 		}
 	}
-	answer, err := a.readLine(ctx, "Apply these catalog changes? [y/N] ")
+	answer, err := a.readLineFrom(ctx, input, "Apply these catalog changes? [y/N] ")
 	if err != nil {
 		return err
 	}
