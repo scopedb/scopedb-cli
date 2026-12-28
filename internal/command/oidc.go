@@ -277,15 +277,10 @@ func (a *app) newOIDCTrustPolicyUpdateCommand() *cobra.Command {
 			if !permissionsChanged && !unrestricted {
 				return usageError("specify --permissions or --unrestricted")
 			}
-			request := controlplane.UpdateWorkloadIdentityRequest{}
-			switch {
-			case permissionsChanged:
+			if permissionsChanged {
 				if _, ok := parseAccessPolicyRules([]byte(permissionsValue)); !ok {
 					return usageError(`--permissions must be a JSON object with a "rules" array`)
 				}
-				request.Permissions = json.RawMessage(permissionsValue)
-			case unrestricted:
-				request.Permissions = json.RawMessage("null")
 			}
 			runtime, err := a.runtime(cmd)
 			if err != nil {
@@ -303,7 +298,12 @@ func (a *app) newOIDCTrustPolicyUpdateCommand() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			updated, err := runtime.control.UpdateWorkloadIdentity(cmd.Context(), state.AccessToken, state.WorkspaceID, policy.ID, request)
+			var updated controlplane.WorkloadIdentityPolicy
+			if permissionsChanged {
+				updated, err = runtime.control.SetWorkloadIdentityPermissions(cmd.Context(), state.AccessToken, state.WorkspaceID, policy.ID, json.RawMessage(permissionsValue))
+			} else {
+				updated, err = runtime.control.ClearWorkloadIdentityPermissions(cmd.Context(), state.AccessToken, state.WorkspaceID, policy.ID)
+			}
 			if err != nil {
 				return err
 			}

@@ -114,10 +114,6 @@ type CreateWorkloadIdentityRequest struct {
 	Permissions    json.RawMessage   `json:"permissions,omitempty"`
 }
 
-type UpdateWorkloadIdentityRequest struct {
-	Permissions json.RawMessage `json:"permissions,omitempty"`
-}
-
 type CreateWorkloadIdentityProviderRequest struct {
 	Name      string   `json:"name"`
 	Issuer    string   `json:"issuer"`

@@ -16,6 +16,7 @@ package command
 
 import (
 	"encoding/json"
+	"net/http"
 	"testing"
 	"time"
 
@@ -38,17 +39,19 @@ func TestOIDCTrustPolicyUpdate(t *testing.T) {
 		name        string
 		flags       []string
 		policy      controlplane.WorkloadIdentityPolicy
+		wantMethod  string
 		wantBody    string
 		wantOut     string
 		wantDiag    string
 		checkOutput func(t *testing.T, out string)
 	}{
 		{
-			name:     "set permissions",
-			flags:    []string{"--permissions", permissions},
-			policy:   basePolicy,
-			wantBody: `{"permissions":` + permissions + `}`,
-			wantDiag: "Updated OIDC trust policy reader (wli-1).\n",
+			name:       "set permissions",
+			flags:      []string{"--permissions", permissions},
+			policy:     basePolicy,
+			wantMethod: http.MethodPut,
+			wantBody:   permissions,
+			wantDiag:   "Updated OIDC trust policy reader (wli-1).\n",
 			checkOutput: func(t *testing.T, out string) {
 				require.JSONEq(t, permissions, permissionsBlock(t, out))
 				require.Contains(t, out, "Required claims")
@@ -56,29 +59,29 @@ func TestOIDCTrustPolicyUpdate(t *testing.T) {
 			},
 		},
 		{
-			name:  "reset permissions to unrestricted",
-			flags: []string{"--unrestricted"},
+			name:       "reset permissions to unrestricted",
+			flags:      []string{"--unrestricted"},
+			wantMethod: http.MethodDelete,
 			policy: func() controlplane.WorkloadIdentityPolicy {
 				policy := basePolicy
 				policy.Permissions = json.RawMessage(permissions)
 				return policy
 			}(),
-			wantBody: `{"permissions":null}`,
 			wantDiag: "Updated OIDC trust policy reader (wli-1).\n",
 			checkOutput: func(t *testing.T, out string) {
 				require.Contains(t, out, "Permissions:\n    unrestricted\n")
 			},
 		},
 		{
-			name:  "json output removes permissions",
-			flags: []string{"--unrestricted", "--format", "json"},
+			name:       "json output removes permissions",
+			flags:      []string{"--unrestricted", "--format", "json"},
+			wantMethod: http.MethodDelete,
 			policy: func() controlplane.WorkloadIdentityPolicy {
 				policy := basePolicy
 				policy.Permissions = json.RawMessage(permissions)
 				return policy
 			}(),
-			wantBody: `{"permissions":null}`,
-			wantOut:  `{"id":"wli-1","name":"reader","issuer":"https://issuer.example.com","audience":"scopedb","subject":"repo:acme/app","required_claims":{"environment":"production"},"created_by":"owner@example.com","created_at":"2026-12-01T02:03:04Z","updated_at":"2026-12-02T03:04:05Z","last_exchanged_at":null}`,
+			wantOut: `{"id":"wli-1","name":"reader","issuer":"https://issuer.example.com","audience":"scopedb","subject":"repo:acme/app","required_claims":{"environment":"production"},"created_by":"owner@example.com","created_at":"2026-12-01T02:03:04Z","updated_at":"2026-12-02T03:04:05Z","last_exchanged_at":null}`,
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -101,9 +104,10 @@ func TestOIDCTrustPolicyUpdate(t *testing.T) {
 			if tc.checkOutput != nil {
 				tc.checkOutput(t, out)
 			}
-			require.Len(t, fake.WorkloadIdentityUpdateBodies, 1)
-			require.Equal(t, []string{"/api/workspaces/ws-1/workload-identities/wli-1"}, fake.WorkloadIdentityUpdatePaths)
-			require.Equal(t, tc.wantBody, string(fake.WorkloadIdentityUpdateBodies[0]))
+			require.Equal(t, []string{tc.wantMethod}, fake.WorkloadIdentityPermissionMethods)
+			require.Equal(t, []string{"/api/workspaces/ws-1/workload-identities/wli-1/permissions"}, fake.WorkloadIdentityPermissionPaths)
+			require.Len(t, fake.WorkloadIdentityPermissionBodies, 1)
+			require.Equal(t, tc.wantBody, string(fake.WorkloadIdentityPermissionBodies[0]))
 		})
 	}
 }
@@ -124,7 +128,7 @@ func TestOIDCTrustPolicyUpdateValidation(t *testing.T) {
 			_, _, err := runCommand(t, append([]string{"--control-url", fake.URL}, tc.args...)...)
 			require.Equal(t, clierror.ExitUsage, clierror.ExitCode(err))
 			require.Contains(t, clierror.Render(err), tc.wantMessage)
-			require.Empty(t, fake.WorkloadIdentityUpdateBodies)
+			require.Empty(t, fake.WorkloadIdentityPermissionMethods)
 		})
 	}
 }
@@ -139,5 +143,5 @@ func TestOIDCTrustPolicyUpdateErrors(t *testing.T) {
 	rendered := clierror.Render(err)
 	require.Contains(t, rendered, `OIDC trust policy ID "missing" was not found`)
 	require.Contains(t, rendered, "scope oidc trust-policy list")
-	require.Empty(t, fake.WorkloadIdentityUpdateBodies)
+	require.Empty(t, fake.WorkloadIdentityPermissionMethods)
 }

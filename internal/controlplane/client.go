@@ -152,10 +152,20 @@ func (c *Client) CreateWorkloadIdentity(ctx context.Context, token, workspaceID 
 	return response, err
 }
 
-func (c *Client) UpdateWorkloadIdentity(ctx context.Context, token, workspaceID, id string, request UpdateWorkloadIdentityRequest) (WorkloadIdentityPolicy, error) {
+func (c *Client) SetWorkloadIdentityPermissions(ctx context.Context, token, workspaceID, id string, permissions json.RawMessage) (WorkloadIdentityPolicy, error) {
 	var response WorkloadIdentityPolicy
-	err := c.doJSON(ctx, http.MethodPatch, workspacePath(workspaceID)+"/workload-identities/"+url.PathEscape(id), token, request, &response)
+	err := c.doJSON(ctx, http.MethodPut, workloadIdentityPermissionsPath(workspaceID, id), token, permissions, &response)
 	return response, err
+}
+
+func (c *Client) ClearWorkloadIdentityPermissions(ctx context.Context, token, workspaceID, id string) (WorkloadIdentityPolicy, error) {
+	var response WorkloadIdentityPolicy
+	err := c.doJSON(ctx, http.MethodDelete, workloadIdentityPermissionsPath(workspaceID, id), token, nil, &response)
+	return response, err
+}
+
+func workloadIdentityPermissionsPath(workspaceID, id string) string {
+	return workspacePath(workspaceID) + "/workload-identities/" + url.PathEscape(id) + "/permissions"
 }
 
 func (c *Client) DeleteWorkloadIdentity(ctx context.Context, token, workspaceID, id string) error {

@@ -67,8 +67,9 @@ type fakeControlPlane struct {
 	WorkloadIdentityProviders []controlplane.WorkloadIdentityProvider
 
 	WorkloadIdentityRequestBodies         [][]byte
-	WorkloadIdentityUpdatePaths           []string
-	WorkloadIdentityUpdateBodies          [][]byte
+	WorkloadIdentityPermissionMethods     []string
+	WorkloadIdentityPermissionPaths       []string
+	WorkloadIdentityPermissionBodies      [][]byte
 	WorkloadIdentityDeletePaths           []string
 	DeletedWorkloadIdentities             []string
 	WorkloadIdentityProviderRequestBodies [][]byte
@@ -219,12 +220,12 @@ func (f *fakeControlPlane) serveWorkspace(w http.ResponseWriter, r *http.Request
 		return
 	}
 	if len(parts) == 2 && strings.HasPrefix(parts[1], "workload-identities/") {
-		id := strings.TrimPrefix(parts[1], "workload-identities/")
-		if r.Method == http.MethodPatch {
-			f.serveWorkloadIdentityUpdate(w, r, id)
+		rest := strings.TrimPrefix(parts[1], "workload-identities/")
+		if id, ok := strings.CutSuffix(rest, "/permissions"); ok {
+			f.serveWorkloadIdentityPermissions(w, r, id)
 			return
 		}
-		f.serveWorkloadIdentityDelete(w, r, id)
+		f.serveWorkloadIdentityDelete(w, r, rest)
 		return
 	}
 	if len(parts) == 2 && strings.HasPrefix(parts[1], "api-keys/") {
@@ -326,19 +327,18 @@ func (f *fakeControlPlane) serveWorkloadIdentityProviders(w http.ResponseWriter,
 	}
 }
 
-func (f *fakeControlPlane) serveWorkloadIdentityUpdate(w http.ResponseWriter, r *http.Request, id string) {
-	if !assert.Equal(f.t, http.MethodPatch, r.Method) {
+func (f *fakeControlPlane) serveWorkloadIdentityPermissions(w http.ResponseWriter, r *http.Request, id string) {
+	if !assert.Contains(f.t, []string{http.MethodPut, http.MethodDelete}, r.Method) {
 		w.WriteHeader(http.StatusMethodNotAllowed)
 		return
 	}
 	body, err := io.ReadAll(r.Body)
 	assert.NoError(f.t, err) //nolint:testifylint // assert avoids FailNow on the HTTP handler goroutine
 	f.mu.Lock()
-	f.WorkloadIdentityUpdatePaths = append(f.WorkloadIdentityUpdatePaths, r.URL.EscapedPath())
-	f.WorkloadIdentityUpdateBodies = append(f.WorkloadIdentityUpdateBodies, body)
+	f.WorkloadIdentityPermissionMethods = append(f.WorkloadIdentityPermissionMethods, r.Method)
+	f.WorkloadIdentityPermissionPaths = append(f.WorkloadIdentityPermissionPaths, r.URL.EscapedPath())
+	f.WorkloadIdentityPermissionBodies = append(f.WorkloadIdentityPermissionBodies, body)
 	f.mu.Unlock()
-	var wire map[string]json.RawMessage
-	assert.NoError(f.t, json.Unmarshal(body, &wire)) //nolint:testifylint // assert avoids FailNow on the HTTP handler goroutine
 	var policy controlplane.WorkloadIdentityPolicy
 	found := false
 	for _, candidate := range f.WorkloadIdentityPolicies {
@@ -352,12 +352,10 @@ func (f *fakeControlPlane) serveWorkloadIdentityUpdate(w http.ResponseWriter, r 
 		f.writeJSON(w, http.StatusOK, controlplane.WorkloadIdentityPolicy{ID: id})
 		return
 	}
-	if raw, ok := wire["permissions"]; ok {
-		if string(raw) == "null" {
-			policy.Permissions = nil
-		} else {
-			policy.Permissions = raw
-		}
+	if r.Method == http.MethodPut {
+		policy.Permissions = json.RawMessage(body)
+	} else {
+		policy.Permissions = nil
 	}
 	f.writeJSON(w, http.StatusOK, policy)
 }
