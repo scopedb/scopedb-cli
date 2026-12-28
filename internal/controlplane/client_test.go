@@ -141,9 +141,9 @@ func TestClientUpdatesWorkloadIdentity(t *testing.T) {
 			wantBody: `{"permissions":{"rules":[]}}`,
 		},
 		{
-			name:     "clear required claims",
-			request:  UpdateWorkloadIdentityRequest{RequiredClaims: json.RawMessage(`null`)},
-			wantBody: `{"required_claims":null}`,
+			name:     "reset permissions",
+			request:  UpdateWorkloadIdentityRequest{Permissions: json.RawMessage(`null`)},
+			wantBody: `{"permissions":null}`,
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

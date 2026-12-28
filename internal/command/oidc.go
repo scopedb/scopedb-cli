@@ -252,18 +252,15 @@ func (a *app) newOIDCTrustPolicyCreateCommand() *cobra.Command {
 }
 
 func (a *app) newOIDCTrustPolicyUpdateCommand() *cobra.Command {
-	var requiredClaimValues []string
-	var clearRequiredClaims bool
 	var permissionsValue string
 	var unrestricted bool
 	var format string
 	command := &cobra.Command{
 		Use:   "update <id>",
 		Short: "Update an OIDC trust policy in place",
-		Long:  "Update an OpenID Connect trust policy by ID without changing its policy ID. These policies are called workload identities in the API. Run 'scope oidc trust-policy list' to find its ID. At least one change must be requested, and fields that are not requested stay unchanged.\n\nPass --permissions with a JSON access policy ({\"rules\": [...]}) to replace the policy's rules, or --unrestricted to reset it to unrestricted access; omit both to keep the current permissions. Permission changes apply to active exchanged credentials after the Proxy resolution cache expires, up to 3 minutes by default. Pass repeatable --required-claim key=value flags to replace all required claims, or --clear-required-claims to remove them; omit both to keep the current claims. Changing the effective required claims revokes active exchanged credentials issued under the policy, so clients must exchange again.\n\nThe default output prints the updated policy's metadata and full permissions; use '--format json' to print the updated policy as JSON. These commands require a workspace owner login.",
-		Example: "  scope oidc trust-policy update wip_123 --required-claim environment=production\n" +
-			"  scope oidc trust-policy update wip_123 --permissions '{\"rules\":[{\"effect\":\"allow\",\"actions\":[\"data:read\"],\"resources\":[{\"type\":\"catalog\"}]}]}'\n" +
-			"  scope oidc trust-policy update wip_123 --unrestricted --clear-required-claims",
+		Long:  "Update an OpenID Connect trust policy's permissions in place by ID without changing its policy ID. These policies are called workload identities in the API. Run 'scope oidc trust-policy list' to find its ID.\n\nPass --permissions with a JSON access policy ({\"rules\": [...]}) to replace the policy's rules, or --unrestricted to reset it to unrestricted access; one of the two is required. Permission changes apply to active exchanged credentials after the Proxy resolution cache expires, up to 3 minutes by default.\n\nThe default output prints the updated policy's metadata and full permissions; use '--format json' to print the updated policy as JSON. These commands require a workspace owner login.",
+		Example: "  scope oidc trust-policy update wip_123 --permissions '{\"rules\":[{\"effect\":\"allow\",\"actions\":[\"data:read\"],\"resources\":[{\"type\":\"catalog\"}]}]}'\n" +
+			"  scope oidc trust-policy update wip_123 --unrestricted",
 		Args: exactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if err := validateStructuredFormat(format); err != nil {
@@ -274,15 +271,11 @@ func (a *app) newOIDCTrustPolicyUpdateCommand() *cobra.Command {
 				return usageError("OIDC trust policy ID must not be empty")
 			}
 			permissionsChanged := cmd.Flags().Changed("permissions")
-			requiredClaimsChanged := cmd.Flags().Changed("required-claim")
 			if permissionsChanged && unrestricted {
 				return usageError("--permissions and --unrestricted cannot be used together")
 			}
-			if requiredClaimsChanged && clearRequiredClaims {
-				return usageError("--required-claim and --clear-required-claims cannot be used together")
-			}
-			if !permissionsChanged && !unrestricted && !requiredClaimsChanged && !clearRequiredClaims {
-				return usageError("specify --permissions, --unrestricted, --required-claim, or --clear-required-claims")
+			if !permissionsChanged && !unrestricted {
+				return usageError("specify --permissions or --unrestricted")
 			}
 			request := controlplane.UpdateWorkloadIdentityRequest{}
 			switch {
@@ -293,20 +286,6 @@ func (a *app) newOIDCTrustPolicyUpdateCommand() *cobra.Command {
 				request.Permissions = json.RawMessage(permissionsValue)
 			case unrestricted:
 				request.Permissions = json.RawMessage("null")
-			}
-			switch {
-			case requiredClaimsChanged:
-				requiredClaims, err := parseRequiredClaims(requiredClaimValues)
-				if err != nil {
-					return err
-				}
-				encoded, err := json.Marshal(requiredClaims)
-				if err != nil {
-					return fmt.Errorf("encode required claims: %w", err)
-				}
-				request.RequiredClaims = encoded
-			case clearRequiredClaims:
-				request.RequiredClaims = json.RawMessage("null")
 			}
 			runtime, err := a.runtime(cmd)
 			if err != nil {
@@ -338,8 +317,6 @@ func (a *app) newOIDCTrustPolicyUpdateCommand() *cobra.Command {
 			return err
 		},
 	}
-	command.Flags().StringArrayVar(&requiredClaimValues, "required-claim", nil, "required token claim as key=value; replaces all required claims; may be repeated")
-	command.Flags().BoolVar(&clearRequiredClaims, "clear-required-claims", false, "remove all required token claims")
 	command.Flags().StringVar(&permissionsValue, "permissions", "", `access policy as JSON ({"rules":[...]}); replaces the policy's rules`)
 	command.Flags().BoolVar(&unrestricted, "unrestricted", false, "reset permissions to unrestricted access")
 	command.Flags().StringVar(&format, "format", structuredFormatTable, "output format: table or json")

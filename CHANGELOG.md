@@ -6,7 +6,7 @@ All significant changes to this project will be documented in this file.
 
 ### New features
 
-* Add `scope oidc trust-policy update <id>` to update an OpenID Connect trust policy in place without changing its policy ID. Pass `--permissions` with a JSON access policy or `--unrestricted` to reset permissions, and repeatable `--required-claim key=value` or `--clear-required-claims` to replace or clear required claims; omitted fields stay unchanged. Changing required claims revokes active exchanged credentials, while permission changes apply to active credentials after the Proxy resolution cache expires (up to 3 minutes by default). The command requires a workspace owner login, supports `--format json`, and reports not-found guidance to run `scope oidc trust-policy list`.
+* Add `scope oidc trust-policy update <id>` to update an OpenID Connect trust policy's permissions in place without changing its policy ID. Pass `--permissions` with a JSON access policy to replace the rules or `--unrestricted` to reset permissions to unrestricted access. Identity-matching fields stay unchanged; permission changes apply to active credentials after the Proxy resolution cache expires (up to 3 minutes by default). The command requires a workspace owner login, supports `--format json`, and reports not-found guidance to run `scope oidc trust-policy list`.
 
 ### Improvements
 

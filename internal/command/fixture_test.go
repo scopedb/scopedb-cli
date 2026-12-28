@@ -359,15 +359,6 @@ func (f *fakeControlPlane) serveWorkloadIdentityUpdate(w http.ResponseWriter, r 
 			policy.Permissions = raw
 		}
 	}
-	if raw, ok := wire["required_claims"]; ok {
-		if string(raw) == "null" {
-			policy.RequiredClaims = nil
-		} else {
-			var claims map[string]string
-			assert.NoError(f.t, json.Unmarshal(raw, &claims)) //nolint:testifylint // assert avoids FailNow on the HTTP handler goroutine
-			policy.RequiredClaims = claims
-		}
-	}
 	f.writeJSON(w, http.StatusOK, policy)
 }
 

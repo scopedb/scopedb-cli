@@ -70,56 +70,15 @@ func TestOIDCTrustPolicyUpdate(t *testing.T) {
 			},
 		},
 		{
-			name:  "change required claims",
-			flags: []string{"--required-claim", "environment=staging", "--required-claim", "ref=refs/heads/main"},
+			name:  "json output removes permissions",
+			flags: []string{"--unrestricted", "--format", "json"},
 			policy: func() controlplane.WorkloadIdentityPolicy {
 				policy := basePolicy
 				policy.Permissions = json.RawMessage(permissions)
 				return policy
 			}(),
-			wantBody: `{"required_claims":{"environment":"staging","ref":"refs/heads/main"}}`,
-			wantDiag: "Updated OIDC trust policy reader (wli-1).\n",
-			checkOutput: func(t *testing.T, out string) {
-				require.Regexp(t, `environment=staging,ref=refs/heads/main`, out)
-				require.JSONEq(t, permissions, permissionsBlock(t, out))
-			},
-		},
-		{
-			name:  "clear required claims",
-			flags: []string{"--clear-required-claims"},
-			policy: func() controlplane.WorkloadIdentityPolicy {
-				policy := basePolicy
-				policy.Permissions = json.RawMessage(permissions)
-				return policy
-			}(),
-			wantBody: `{"required_claims":null}`,
-			wantDiag: "Updated OIDC trust policy reader (wli-1).\n",
-			checkOutput: func(t *testing.T, out string) {
-				require.Regexp(t, `Required claims[^\n]*-`, out)
-				require.JSONEq(t, permissions, permissionsBlock(t, out))
-			},
-		},
-		{
-			name:     "update permissions and required claims",
-			flags:    []string{"--permissions", permissions, "--required-claim", "environment=production", "--required-claim", "ref=refs/heads/main"},
-			policy:   basePolicy,
-			wantBody: `{"required_claims":{"environment":"production","ref":"refs/heads/main"},"permissions":` + permissions + `}`,
-			wantDiag: "Updated OIDC trust policy reader (wli-1).\n",
-			checkOutput: func(t *testing.T, out string) {
-				require.Regexp(t, `environment=production,ref=refs/heads/main`, out)
-				require.JSONEq(t, permissions, permissionsBlock(t, out))
-			},
-		},
-		{
-			name:  "json output removes permissions and claims",
-			flags: []string{"--unrestricted", "--clear-required-claims", "--format", "json"},
-			policy: func() controlplane.WorkloadIdentityPolicy {
-				policy := basePolicy
-				policy.Permissions = json.RawMessage(permissions)
-				return policy
-			}(),
-			wantBody: `{"required_claims":null,"permissions":null}`,
-			wantOut:  `{"id":"wli-1","name":"reader","issuer":"https://issuer.example.com","audience":"scopedb","subject":"repo:acme/app","created_by":"owner@example.com","created_at":"2026-12-01T02:03:04Z","updated_at":"2026-12-02T03:04:05Z","last_exchanged_at":null}`,
+			wantBody: `{"permissions":null}`,
+			wantOut:  `{"id":"wli-1","name":"reader","issuer":"https://issuer.example.com","audience":"scopedb","subject":"repo:acme/app","required_claims":{"environment":"production"},"created_by":"owner@example.com","created_at":"2026-12-01T02:03:04Z","updated_at":"2026-12-02T03:04:05Z","last_exchanged_at":null}`,
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -138,7 +97,6 @@ func TestOIDCTrustPolicyUpdate(t *testing.T) {
 				require.NoError(t, json.Unmarshal([]byte(tc.wantOut), &want))
 				require.Equal(t, want, got)
 				require.NotContains(t, got, "permissions")
-				require.NotContains(t, got, "required_claims")
 			}
 			if tc.checkOutput != nil {
 				tc.checkOutput(t, out)
@@ -157,11 +115,9 @@ func TestOIDCTrustPolicyUpdateValidation(t *testing.T) {
 		wantMessage string
 	}{
 		{name: "empty id", args: []string{"oidc", "trust-policy", "update", " ", "--unrestricted"}, wantMessage: "OIDC trust policy ID must not be empty"},
-		{name: "no changes", args: []string{"oidc", "trust-policy", "update", "wli-1"}, wantMessage: "specify --permissions, --unrestricted, --required-claim, or --clear-required-claims"},
+		{name: "no changes", args: []string{"oidc", "trust-policy", "update", "wli-1"}, wantMessage: "specify --permissions or --unrestricted"},
 		{name: "permissions conflict", args: []string{"oidc", "trust-policy", "update", "wli-1", "--permissions", `{"rules":[]}`, "--unrestricted"}, wantMessage: "--permissions and --unrestricted cannot be used together"},
-		{name: "required claims conflict", args: []string{"oidc", "trust-policy", "update", "wli-1", "--required-claim", "environment=production", "--clear-required-claims"}, wantMessage: "--required-claim and --clear-required-claims cannot be used together"},
 		{name: "invalid permissions", args: []string{"oidc", "trust-policy", "update", "wli-1", "--permissions", "not-json"}, wantMessage: `--permissions must be a JSON object with a "rules" array`},
-		{name: "claim missing equals", args: []string{"oidc", "trust-policy", "update", "wli-1", "--required-claim", "environment"}, wantMessage: "--required-claim must use key=value"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			fake, _ := setupCLITest(t)
