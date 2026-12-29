@@ -164,10 +164,6 @@ func (c *Client) ClearWorkloadIdentityPermissions(ctx context.Context, token, wo
 	return response, err
 }
 
-func workloadIdentityPermissionsPath(workspaceID, id string) string {
-	return workspacePath(workspaceID) + "/workload-identities/" + url.PathEscape(id) + "/permissions"
-}
-
 func (c *Client) DeleteWorkloadIdentity(ctx context.Context, token, workspaceID, id string) error {
 	return c.doJSON(ctx, http.MethodDelete, workspacePath(workspaceID)+"/workload-identities/"+url.PathEscape(id), token, nil, nil)
 }
@@ -197,6 +193,10 @@ func (c *Client) Health(ctx context.Context) error {
 
 func workspacePath(workspaceID string) string {
 	return "/api/workspaces/" + url.PathEscape(workspaceID)
+}
+
+func workloadIdentityPermissionsPath(workspaceID, id string) string {
+	return workspacePath(workspaceID) + "/workload-identities/" + url.PathEscape(id) + "/permissions"
 }
 
 func (c *Client) doJSON(ctx context.Context, method, path, token string, input, output any) error {

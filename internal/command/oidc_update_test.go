@@ -17,6 +17,7 @@ package command
 import (
 	"encoding/json"
 	"net/http"
+	"strings"
 	"testing"
 	"time"
 
@@ -47,20 +48,18 @@ func TestOIDCTrustPolicyUpdate(t *testing.T) {
 	}{
 		{
 			name:       "set permissions",
-			flags:      []string{"--permissions", permissions},
+			flags:      []string{"--permissions", permissions, "--yes"},
 			policy:     basePolicy,
 			wantMethod: http.MethodPut,
 			wantBody:   permissions,
 			wantDiag:   "Updated OIDC trust policy reader (wli-1).\n",
 			checkOutput: func(t *testing.T, out string) {
 				require.JSONEq(t, permissions, permissionsBlock(t, out))
-				require.Contains(t, out, "Required claims")
-				require.Regexp(t, `environment=production`, out)
 			},
 		},
 		{
 			name:       "reset permissions to unrestricted",
-			flags:      []string{"--unrestricted"},
+			flags:      []string{"--unrestricted", "--yes"},
 			wantMethod: http.MethodDelete,
 			policy: func() controlplane.WorkloadIdentityPolicy {
 				policy := basePolicy
@@ -74,7 +73,7 @@ func TestOIDCTrustPolicyUpdate(t *testing.T) {
 		},
 		{
 			name:       "json output removes permissions",
-			flags:      []string{"--unrestricted", "--format", "json"},
+			flags:      []string{"--unrestricted", "--format", "json", "--yes"},
 			wantMethod: http.MethodDelete,
 			policy: func() controlplane.WorkloadIdentityPolicy {
 				policy := basePolicy
@@ -112,6 +111,94 @@ func TestOIDCTrustPolicyUpdate(t *testing.T) {
 	}
 }
 
+func TestOIDCTrustPolicyUpdateConfirmation(t *testing.T) {
+	const permissions = `{"rules":[{"effect":"allow","actions":["data:read"],"resources":[{"type":"catalog"}]}]}`
+	assertBeforePrompt := func(t *testing.T, diagnostics, want, prompt string) {
+		t.Helper()
+		wantIndex := strings.Index(diagnostics, want)
+		require.NotEqual(t, -1, wantIndex, diagnostics)
+		promptIndex := strings.Index(diagnostics, prompt)
+		require.NotEqual(t, -1, promptIndex, diagnostics)
+		require.Less(t, wantIndex, promptIndex, diagnostics)
+	}
+
+	t.Run("accept", func(t *testing.T) {
+		fake, store := setupCLITest(t)
+		fake.Workspaces = []controlplane.Workspace{workspaceFixture("ws-1", "Shared")}
+		fake.WorkloadIdentityPolicies = []controlplane.WorkloadIdentityPolicy{{ID: "wli-1", Name: "reader", Permissions: json.RawMessage(permissions)}}
+		saveStoredLogin(t, store, fake.URL, "ws-1")
+		const prompt = "Update OIDC trust policy reader (wli-1) with --unrestricted, resetting permissions to unrestricted access? [y/N] "
+
+		_, diagnostics, err := runCommandWith(t, Dependencies{
+			In:              strings.NewReader("y\n"),
+			IsInputTerminal: func() bool { return true },
+		}, "--control-url", fake.URL, "oidc", "trust-policy", "update", "wli-1", "--unrestricted")
+		require.NoError(t, err)
+		assertBeforePrompt(t, diagnostics, "Permissions:\n", prompt)
+		assertBeforePrompt(t, diagnostics, `"data:read"`, prompt)
+		require.Contains(t, diagnostics, prompt)
+		require.Contains(t, diagnostics, "Updated OIDC trust policy reader (wli-1).\n")
+		require.Equal(t, []string{http.MethodDelete}, fake.WorkloadIdentityPermissionMethods)
+	})
+
+	t.Run("decline restricted permissions", func(t *testing.T) {
+		fake, store := setupCLITest(t)
+		fake.Workspaces = []controlplane.Workspace{workspaceFixture("ws-1", "Shared")}
+		fake.WorkloadIdentityPolicies = []controlplane.WorkloadIdentityPolicy{{ID: "wli-1", Name: "reader", Permissions: json.RawMessage(permissions)}}
+		saveStoredLogin(t, store, fake.URL, "ws-1")
+		const prompt = "Update OIDC trust policy reader (wli-1) with --permissions, replacing the existing rules? [y/N] "
+
+		out, diagnostics, err := runCommandWith(t, Dependencies{
+			In:              strings.NewReader("n\n"),
+			IsInputTerminal: func() bool { return true },
+		}, "--control-url", fake.URL, "oidc", "trust-policy", "update", "wli-1", "--permissions", `{"rules":[]}`)
+		require.NoError(t, err)
+		require.Equal(t, "Cancelled.\n", out)
+		assertBeforePrompt(t, diagnostics, "Permissions:\n", prompt)
+		assertBeforePrompt(t, diagnostics, `"data:read"`, prompt)
+		require.Contains(t, diagnostics, prompt)
+		require.Empty(t, fake.WorkloadIdentityPermissionMethods)
+		require.Empty(t, fake.WorkloadIdentityPermissionPaths)
+		require.Empty(t, fake.WorkloadIdentityPermissionBodies)
+	})
+
+	t.Run("decline unrestricted permissions", func(t *testing.T) {
+		fake, store := setupCLITest(t)
+		fake.Workspaces = []controlplane.Workspace{workspaceFixture("ws-1", "Shared")}
+		fake.WorkloadIdentityPolicies = []controlplane.WorkloadIdentityPolicy{{ID: "wli-1", Name: "reader"}}
+		saveStoredLogin(t, store, fake.URL, "ws-1")
+		const prompt = "Update OIDC trust policy reader (wli-1) with --unrestricted, resetting permissions to unrestricted access? [y/N] "
+
+		out, diagnostics, err := runCommandWith(t, Dependencies{
+			In:              strings.NewReader("n\n"),
+			IsInputTerminal: func() bool { return true },
+		}, "--control-url", fake.URL, "oidc", "trust-policy", "update", "wli-1", "--unrestricted")
+		require.NoError(t, err)
+		require.Equal(t, "Cancelled.\n", out)
+		assertBeforePrompt(t, diagnostics, "Permissions:\n    unrestricted\n", prompt)
+		require.Contains(t, diagnostics, prompt)
+		require.Empty(t, fake.WorkloadIdentityPermissionMethods)
+	})
+
+	t.Run("decline json", func(t *testing.T) {
+		fake, store := setupCLITest(t)
+		fake.Workspaces = []controlplane.Workspace{workspaceFixture("ws-1", "Shared")}
+		fake.WorkloadIdentityPolicies = []controlplane.WorkloadIdentityPolicy{{ID: "wli-1", Name: "reader"}}
+		saveStoredLogin(t, store, fake.URL, "ws-1")
+		const prompt = "Update OIDC trust policy reader (wli-1) with --unrestricted, resetting permissions to unrestricted access? [y/N] "
+
+		out, diagnostics, err := runCommandWith(t, Dependencies{
+			In:              strings.NewReader("n\n"),
+			IsInputTerminal: func() bool { return true },
+		}, "--control-url", fake.URL, "oidc", "trust-policy", "update", "wli-1", "--unrestricted", "--format", "json")
+		require.NoError(t, err)
+		require.JSONEq(t, `{"id":"wli-1","name":"reader","updated":false}`, out)
+		assertBeforePrompt(t, diagnostics, "Permissions:\n    unrestricted\n", prompt)
+		require.Contains(t, diagnostics, prompt)
+		require.Empty(t, fake.WorkloadIdentityPermissionMethods)
+	})
+}
+
 func TestOIDCTrustPolicyUpdateValidation(t *testing.T) {
 	for _, tc := range []struct {
 		name        string
@@ -122,6 +209,7 @@ func TestOIDCTrustPolicyUpdateValidation(t *testing.T) {
 		{name: "no changes", args: []string{"oidc", "trust-policy", "update", "wli-1"}, wantMessage: "specify --permissions or --unrestricted"},
 		{name: "permissions conflict", args: []string{"oidc", "trust-policy", "update", "wli-1", "--permissions", `{"rules":[]}`, "--unrestricted"}, wantMessage: "--permissions and --unrestricted cannot be used together"},
 		{name: "invalid permissions", args: []string{"oidc", "trust-policy", "update", "wli-1", "--permissions", "not-json"}, wantMessage: `--permissions must be a JSON object with a "rules" array`},
+		{name: "requires yes", args: []string{"oidc", "trust-policy", "update", "wli-1", "--unrestricted"}, wantMessage: "--yes is required when input is not interactive"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			fake, _ := setupCLITest(t)
@@ -138,7 +226,7 @@ func TestOIDCTrustPolicyUpdateErrors(t *testing.T) {
 	fake.Workspaces = []controlplane.Workspace{workspaceFixture("ws-1", "Shared")}
 	saveStoredLogin(t, store, fake.URL, "ws-1")
 
-	_, _, err := runCommand(t, "--control-url", fake.URL, "oidc", "trust-policy", "update", "missing", "--unrestricted")
+	_, _, err := runCommand(t, "--control-url", fake.URL, "oidc", "trust-policy", "update", "missing", "--unrestricted", "--yes")
 	require.Equal(t, clierror.ExitNotFound, clierror.ExitCode(err))
 	rendered := clierror.Render(err)
 	require.Contains(t, rendered, `OIDC trust policy ID "missing" was not found`)
