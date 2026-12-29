@@ -67,6 +67,9 @@ type fakeControlPlane struct {
 	WorkloadIdentityProviders []controlplane.WorkloadIdentityProvider
 
 	WorkloadIdentityRequestBodies         [][]byte
+	WorkloadIdentityPermissionMethods     []string
+	WorkloadIdentityPermissionPaths       []string
+	WorkloadIdentityPermissionBodies      [][]byte
 	WorkloadIdentityDeletePaths           []string
 	DeletedWorkloadIdentities             []string
 	WorkloadIdentityProviderRequestBodies [][]byte
@@ -217,7 +220,12 @@ func (f *fakeControlPlane) serveWorkspace(w http.ResponseWriter, r *http.Request
 		return
 	}
 	if len(parts) == 2 && strings.HasPrefix(parts[1], "workload-identities/") {
-		f.serveWorkloadIdentityDelete(w, r, strings.TrimPrefix(parts[1], "workload-identities/"))
+		rest := strings.TrimPrefix(parts[1], "workload-identities/")
+		if id, ok := strings.CutSuffix(rest, "/permissions"); ok {
+			f.serveWorkloadIdentityPermissions(w, r, id)
+			return
+		}
+		f.serveWorkloadIdentityDelete(w, r, rest)
 		return
 	}
 	if len(parts) == 2 && strings.HasPrefix(parts[1], "api-keys/") {
@@ -317,6 +325,39 @@ func (f *fakeControlPlane) serveWorkloadIdentityProviders(w http.ResponseWriter,
 		f.t.Errorf("unexpected workload identity provider method: %s %s", r.Method, r.URL.Path)
 		w.WriteHeader(http.StatusMethodNotAllowed)
 	}
+}
+
+func (f *fakeControlPlane) serveWorkloadIdentityPermissions(w http.ResponseWriter, r *http.Request, id string) {
+	if !assert.Contains(f.t, []string{http.MethodPut, http.MethodDelete}, r.Method) {
+		w.WriteHeader(http.StatusMethodNotAllowed)
+		return
+	}
+	body, err := io.ReadAll(r.Body)
+	assert.NoError(f.t, err) //nolint:testifylint // assert avoids FailNow on the HTTP handler goroutine
+	f.mu.Lock()
+	f.WorkloadIdentityPermissionMethods = append(f.WorkloadIdentityPermissionMethods, r.Method)
+	f.WorkloadIdentityPermissionPaths = append(f.WorkloadIdentityPermissionPaths, r.URL.EscapedPath())
+	f.WorkloadIdentityPermissionBodies = append(f.WorkloadIdentityPermissionBodies, body)
+	f.mu.Unlock()
+	var policy controlplane.WorkloadIdentityPolicy
+	found := false
+	for _, candidate := range f.WorkloadIdentityPolicies {
+		if candidate.ID == id {
+			policy = candidate
+			found = true
+			break
+		}
+	}
+	if !found {
+		http.NotFound(w, r)
+		return
+	}
+	if r.Method == http.MethodPut {
+		policy.Permissions = json.RawMessage(body)
+	} else {
+		policy.Permissions = nil
+	}
+	f.writeJSON(w, http.StatusOK, policy)
 }
 
 func (f *fakeControlPlane) serveWorkloadIdentityDelete(w http.ResponseWriter, r *http.Request, id string) {

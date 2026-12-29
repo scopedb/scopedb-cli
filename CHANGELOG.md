@@ -4,6 +4,10 @@ All significant changes to this project will be documented in this file.
 
 ## Unreleased
 
+### New features
+
+* Add `scope oidc trust-policy update <id>` to update an OpenID Connect trust policy's permissions in place without changing its policy ID. Pass `--permissions` with a JSON access policy to replace the rules or `--unrestricted` to reset permissions to unrestricted access; replacing or clearing permissions discards the previous rules irreversibly, so the command shows the current permissions and prompts for confirmation, and requires `--yes` when input is not interactive. Identity-matching fields stay unchanged; permission changes apply to active credentials after the Proxy resolution cache expires (up to 3 minutes by default). On decline the command prints `Cancelled.` or, with `--format json`, reports `updated` as `false`. The command requires a workspace owner login, supports `--format json`, and reports not-found guidance to run `scope oidc trust-policy list`.
+
 ### Improvements
 
 * `scope catalog apply -f -` lets you review the diff and confirm changes in the terminal when piping a definition. If you redirect stderr, pass `--yes` for changes that would prompt in `catalog apply -f` or `catalog drop`.

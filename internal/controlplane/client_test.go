@@ -16,6 +16,7 @@ package controlplane
 
 import (
 	"encoding/json"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -126,6 +127,73 @@ func TestClientEscapesWorkspacePath(t *testing.T) {
 	require.NoError(t, err)
 	_, err = client.GetWorkspace(t.Context(), "token", "a workspace")
 	require.NoError(t, err)
+}
+
+func TestClientSetsAndClearsWorkloadIdentityPermissions(t *testing.T) {
+	basePolicy := WorkloadIdentityPolicy{
+		ID: "wli/1 2", Name: "ci", Issuer: "https://issuer.example.com",
+		Audience: "scopedb", Subject: "repo:acme/app",
+		RequiredClaims: map[string]string{"environment": "production"},
+		CreatedBy:      "owner@example.com",
+		CreatedAt:      time.Date(2026, 12, 1, 2, 3, 4, 0, time.UTC),
+		UpdatedAt:      time.Date(2026, 12, 2, 3, 4, 5, 0, time.UTC),
+	}
+	withPermissions := basePolicy
+	withPermissions.Permissions = json.RawMessage(`{"rules":[]}`)
+
+	for _, tc := range []struct {
+		name        string
+		clear       bool
+		wantMethod  string
+		wantBody    string
+		wantPolicy  WorkloadIdentityPolicy
+		permissions string
+	}{
+		{
+			name:        "set permissions",
+			wantMethod:  http.MethodPut,
+			wantBody:    `{"rules":[]}`,
+			wantPolicy:  withPermissions,
+			permissions: `"permissions":{"rules":[]},`,
+		},
+		{
+			name:       "clear permissions",
+			clear:      true,
+			wantMethod: http.MethodDelete,
+			wantBody:   "",
+			wantPolicy: basePolicy,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+				assert.Equal(t, tc.wantMethod, request.Method)
+				assert.Equal(t, "/api/workspaces/ws-1/workload-identities/wli%2F1%202/permissions", request.URL.EscapedPath())
+				assert.Equal(t, "Bearer session-secret", request.Header.Get("Authorization"))
+				if tc.wantBody == "" {
+					assert.Empty(t, request.Header.Get("Content-Type"))
+				} else {
+					assert.Equal(t, "application/json", request.Header.Get("Content-Type"))
+				}
+				body, err := io.ReadAll(request.Body)
+				assert.NoError(t, err)
+				assert.Equal(t, tc.wantBody, string(body))
+				writer.Header().Set("Content-Type", "application/json")
+				_, _ = writer.Write([]byte(`{"id":"wli/1 2","workspace_id":"ws-1","name":"ci","issuer":"https://issuer.example.com","audience":"scopedb","subject":"repo:acme/app","required_claims":{"environment":"production"},` + tc.permissions + `"created_by":"owner@example.com","created_at":"2026-12-01T02:03:04Z","updated_at":"2026-12-02T03:04:05Z","last_exchanged_at":null}`))
+			}))
+			t.Cleanup(server.Close)
+
+			client, err := NewClient(server.URL, "scope/test", server.Client())
+			require.NoError(t, err)
+			var policy WorkloadIdentityPolicy
+			if tc.clear {
+				policy, err = client.ClearWorkloadIdentityPermissions(t.Context(), "session-secret", "ws-1", "wli/1 2")
+			} else {
+				policy, err = client.SetWorkloadIdentityPermissions(t.Context(), "session-secret", "ws-1", "wli/1 2", json.RawMessage(`{"rules":[]}`))
+			}
+			require.NoError(t, err)
+			require.Equal(t, tc.wantPolicy, policy)
+		})
+	}
 }
 
 func TestClientRevokesAPIKeyByID(t *testing.T) {

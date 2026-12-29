@@ -57,6 +57,7 @@ func (a *app) newOIDCTrustPolicyCommand() *cobra.Command {
 		a.newOIDCTrustPolicyListCommand(),
 		a.newOIDCTrustPolicyGetCommand(),
 		a.newOIDCTrustPolicyCreateCommand(),
+		a.newOIDCTrustPolicyUpdateCommand(),
 		a.newOIDCTrustPolicyDeleteCommand(),
 	)
 	return command
@@ -248,6 +249,118 @@ func (a *app) newOIDCTrustPolicyCreateCommand() *cobra.Command {
 	command.Flags().StringVar(&permissionsValue, "permissions", "", `access policy as JSON ({"rules":[...]}); omit for an unrestricted policy`)
 	command.Flags().StringVar(&format, "format", structuredFormatTable, "output format: table or json")
 	return command
+}
+
+func (a *app) newOIDCTrustPolicyUpdateCommand() *cobra.Command {
+	var permissionsValue string
+	var unrestricted bool
+	var yes bool
+	var format string
+	command := &cobra.Command{
+		Use:   "update <id>",
+		Short: "Update an OIDC trust policy in place",
+		Long:  "Update an OpenID Connect trust policy's permissions in place by ID without changing its policy ID. These policies are called workload identities in the API. Run 'scope oidc trust-policy list' to find its ID.\n\nPass --permissions with a JSON access policy ({\"rules\": [...]}) to replace the policy's rules, or --unrestricted to reset it to unrestricted access; one of the two is required. Permission changes apply to active exchanged credentials after the Proxy resolution cache expires, up to 3 minutes by default. Updating permissions discards the previous rules irreversibly.\n\nThe command prompts for confirmation before changing permissions. Pass --yes to skip the prompt, which is required when input is not interactive. On decline the command prints Cancelled. or, with '--format json', reports id, name, and updated as false.\n\nThe default output prints the updated policy's metadata and full permissions; use '--format json' to print the updated policy as JSON. These commands require a workspace owner login.",
+		Example: "  scope oidc trust-policy update wip_123 --permissions '{\"rules\":[{\"effect\":\"allow\",\"actions\":[\"data:read\"],\"resources\":[{\"type\":\"catalog\"}]}]}'\n" +
+			"  scope oidc trust-policy update wip_123 --unrestricted --yes",
+		Args: exactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			if err := validateStructuredFormat(format); err != nil {
+				return err
+			}
+			value := strings.TrimSpace(args[0])
+			if value == "" {
+				return usageError("OIDC trust policy ID must not be empty")
+			}
+			permissionsChanged := cmd.Flags().Changed("permissions")
+			if permissionsChanged && unrestricted {
+				return usageError("--permissions and --unrestricted cannot be used together")
+			}
+			if !permissionsChanged && !unrestricted {
+				return usageError("specify --permissions or --unrestricted")
+			}
+			if permissionsChanged {
+				if _, ok := parseAccessPolicyRules([]byte(permissionsValue)); !ok {
+					return usageError(`--permissions must be a JSON object with a "rules" array`)
+				}
+			}
+			if !yes && !a.isInputTerminal() {
+				return usageError("--yes is required when input is not interactive")
+			}
+			runtime, err := a.runtime(cmd)
+			if err != nil {
+				return err
+			}
+			state, err := runtime.auth.LoadWorkspaceAccess(cmd.Context())
+			if err != nil {
+				return err
+			}
+			policies, err := runtime.control.ListWorkloadIdentities(cmd.Context(), state.AccessToken, state.WorkspaceID)
+			if err != nil {
+				return err
+			}
+			policy, err := resolveOIDCTrustPolicy(policies, value)
+			if err != nil {
+				return err
+			}
+			if !yes {
+				if _, err := fmt.Fprintln(a.errOut, "Current permissions:"); err != nil {
+					return err
+				}
+				if err := writePermissions(a.errOut, policy.Permissions); err != nil {
+					return err
+				}
+				question := fmt.Sprintf("Update OIDC trust policy %s (%s) with --permissions, replacing the existing rules? [y/N] ", policy.Name, policy.ID)
+				if unrestricted {
+					question = fmt.Sprintf("Update OIDC trust policy %s (%s) with --unrestricted, resetting permissions to unrestricted access? [y/N] ", policy.Name, policy.ID)
+				}
+				answer, err := a.readLine(cmd.Context(), question)
+				if err != nil {
+					return err
+				}
+				if !strings.EqualFold(answer, "y") && !strings.EqualFold(answer, "yes") {
+					if format == structuredFormatJSON {
+						return writeJSON(a.out, oidcTrustPolicyUpdateResult{ID: policy.ID, Name: policy.Name, Updated: false})
+					}
+					_, err := fmt.Fprintln(a.out, "Cancelled.")
+					return err
+				}
+				refreshed, err := runtime.auth.LoadAccess(cmd.Context())
+				if err != nil {
+					return err
+				}
+				// Waiting for confirmation may expire the token; keep the confirmed target.
+				state.AccessToken = refreshed.AccessToken
+			}
+			var updated controlplane.WorkloadIdentityPolicy
+			if permissionsChanged {
+				updated, err = runtime.control.SetWorkloadIdentityPermissions(cmd.Context(), state.AccessToken, state.WorkspaceID, policy.ID, json.RawMessage(permissionsValue))
+			} else {
+				updated, err = runtime.control.ClearWorkloadIdentityPermissions(cmd.Context(), state.AccessToken, state.WorkspaceID, policy.ID)
+			}
+			if err != nil {
+				return err
+			}
+			if format == structuredFormatJSON {
+				return writeJSON(a.out, updated)
+			}
+			if err := writeWorkloadIdentityPolicyTable(a.out, updated); err != nil {
+				return err
+			}
+			_, err = fmt.Fprintf(a.errOut, "Updated OIDC trust policy %s (%s).\n", updated.Name, updated.ID)
+			return err
+		},
+	}
+	command.Flags().StringVar(&permissionsValue, "permissions", "", `access policy as JSON ({"rules":[...]}); replaces the policy's rules`)
+	command.Flags().BoolVar(&unrestricted, "unrestricted", false, "reset permissions to unrestricted access")
+	command.Flags().BoolVarP(&yes, "yes", "y", false, "skip confirmation")
+	command.Flags().StringVar(&format, "format", structuredFormatTable, "output format: table or json")
+	return command
+}
+
+type oidcTrustPolicyUpdateResult struct {
+	ID      string `json:"id"`
+	Name    string `json:"name"`
+	Updated bool   `json:"updated"`
 }
 
 func (a *app) newOIDCTrustPolicyDeleteCommand() *cobra.Command {
