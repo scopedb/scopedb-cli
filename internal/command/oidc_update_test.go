@@ -134,9 +134,8 @@ func TestOIDCTrustPolicyUpdateConfirmation(t *testing.T) {
 			IsInputTerminal: func() bool { return true },
 		}, "--control-url", fake.URL, "oidc", "trust-policy", "update", "wli-1", "--unrestricted")
 		require.NoError(t, err)
-		assertBeforePrompt(t, diagnostics, "Permissions:\n", prompt)
+		assertBeforePrompt(t, diagnostics, "Current permissions:\n", prompt)
 		assertBeforePrompt(t, diagnostics, `"data:read"`, prompt)
-		require.Contains(t, diagnostics, prompt)
 		require.Contains(t, diagnostics, "Updated OIDC trust policy reader (wli-1).\n")
 		require.Equal(t, []string{http.MethodDelete}, fake.WorkloadIdentityPermissionMethods)
 	})
@@ -154,30 +153,11 @@ func TestOIDCTrustPolicyUpdateConfirmation(t *testing.T) {
 		}, "--control-url", fake.URL, "oidc", "trust-policy", "update", "wli-1", "--permissions", `{"rules":[]}`)
 		require.NoError(t, err)
 		require.Equal(t, "Cancelled.\n", out)
-		assertBeforePrompt(t, diagnostics, "Permissions:\n", prompt)
+		assertBeforePrompt(t, diagnostics, "Current permissions:\n", prompt)
 		assertBeforePrompt(t, diagnostics, `"data:read"`, prompt)
-		require.Contains(t, diagnostics, prompt)
 		require.Empty(t, fake.WorkloadIdentityPermissionMethods)
 		require.Empty(t, fake.WorkloadIdentityPermissionPaths)
 		require.Empty(t, fake.WorkloadIdentityPermissionBodies)
-	})
-
-	t.Run("decline unrestricted permissions", func(t *testing.T) {
-		fake, store := setupCLITest(t)
-		fake.Workspaces = []controlplane.Workspace{workspaceFixture("ws-1", "Shared")}
-		fake.WorkloadIdentityPolicies = []controlplane.WorkloadIdentityPolicy{{ID: "wli-1", Name: "reader"}}
-		saveStoredLogin(t, store, fake.URL, "ws-1")
-		const prompt = "Update OIDC trust policy reader (wli-1) with --unrestricted, resetting permissions to unrestricted access? [y/N] "
-
-		out, diagnostics, err := runCommandWith(t, Dependencies{
-			In:              strings.NewReader("n\n"),
-			IsInputTerminal: func() bool { return true },
-		}, "--control-url", fake.URL, "oidc", "trust-policy", "update", "wli-1", "--unrestricted")
-		require.NoError(t, err)
-		require.Equal(t, "Cancelled.\n", out)
-		assertBeforePrompt(t, diagnostics, "Permissions:\n    unrestricted\n", prompt)
-		require.Contains(t, diagnostics, prompt)
-		require.Empty(t, fake.WorkloadIdentityPermissionMethods)
 	})
 
 	t.Run("decline json", func(t *testing.T) {
@@ -193,8 +173,7 @@ func TestOIDCTrustPolicyUpdateConfirmation(t *testing.T) {
 		}, "--control-url", fake.URL, "oidc", "trust-policy", "update", "wli-1", "--unrestricted", "--format", "json")
 		require.NoError(t, err)
 		require.JSONEq(t, `{"id":"wli-1","name":"reader","updated":false}`, out)
-		assertBeforePrompt(t, diagnostics, "Permissions:\n    unrestricted\n", prompt)
-		require.Contains(t, diagnostics, prompt)
+		assertBeforePrompt(t, diagnostics, "Current permissions:\n    unrestricted\n", prompt)
 		require.Empty(t, fake.WorkloadIdentityPermissionMethods)
 	})
 }

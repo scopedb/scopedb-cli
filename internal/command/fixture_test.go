@@ -349,7 +349,7 @@ func (f *fakeControlPlane) serveWorkloadIdentityPermissions(w http.ResponseWrite
 		}
 	}
 	if !found {
-		f.writeJSON(w, http.StatusOK, controlplane.WorkloadIdentityPolicy{ID: id})
+		http.NotFound(w, r)
 		return
 	}
 	if r.Method == http.MethodPut {

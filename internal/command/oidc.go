@@ -303,7 +303,7 @@ func (a *app) newOIDCTrustPolicyUpdateCommand() *cobra.Command {
 				return err
 			}
 			if !yes {
-				if _, err := fmt.Fprintln(a.errOut, "Permissions:"); err != nil {
+				if _, err := fmt.Fprintln(a.errOut, "Current permissions:"); err != nil {
 					return err
 				}
 				if err := writePermissions(a.errOut, policy.Permissions); err != nil {
